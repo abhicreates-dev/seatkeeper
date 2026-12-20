@@ -202,6 +202,7 @@ html.management { width: 100%; }
 .challenge-actions { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-top: 16px; }
 .challenge-actions button { min-height: 40px; }
 #challenge-replay { text-underline-offset: 4px; }
+#challenge-reload { padding-inline: 13px; }
 #challenge-cancel {
   margin-left: auto; padding: 0 13px; border: 1px solid var(--line); border-radius: 5px; background: transparent;
   color: var(--muted); font-size: 13px;

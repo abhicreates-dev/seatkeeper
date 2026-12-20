@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildRules, matchingSite, normalizeSite, readPreferences } from '../extension/site-rules.js';
+import { buildRules, matchingSite, normalizeSite, readPreferences } from '../extension/worker/arrows-v1/site-rules.js';
 
 const origin = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/';
 
@@ -67,6 +67,7 @@ function event() {
 
 let generation = 0;
 async function startWorker(environment) {
+  globalThis.self = new EventTarget();
   const runtime = {
     getURL: path => origin + path.replace(/^\//, ''),
     onInstalled: event(), onStartup: event(), onMessage: event()
@@ -98,7 +99,7 @@ async function startWorker(environment) {
       }
     }
   };
-  await import('../extension/background.js?worker=' + ++generation);
+  await import('../extension/worker/arrows-v1/background.js?worker=' + ++generation);
   const send = (type, fields = {}) => new Promise(resolve => {
     assert.deepEqual(runtime.onMessage.fire({ type, ...fields }, {}, resolve), [true]);
   });

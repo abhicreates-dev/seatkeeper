@@ -11,7 +11,7 @@ Seatkeeper is a Chrome extension for the moment you open a site you promised you
 3. Click **Load unpacked** and select the **extension** folder inside the repository. It contains `manifest.json`.
 4. Open Chrome’s Extensions menu and pin **Seatkeeper**. Click its chair icon to add your first site.
 
-The extension runs directly from that folder. If you update a cloned copy, click the reload icon on Seatkeeper’s card at `chrome://extensions`.
+Chrome runs Seatkeeper directly from that folder. To update, replace the files in the same folder and click the reload icon on Seatkeeper’s card at `chrome://extensions`. If the game offers **Reload Seatkeeper**, you can update directly from the popup. Reopen Seatkeeper and click **×** to start a fresh round. Your blocklist stays saved.
 
 ## Use it
 
@@ -40,4 +40,4 @@ npx playwright-core install chromium
 npm run test:browser
 ```
 
-The browser suite installs the extension in a temporary Chrome for Testing profile and serves its test sites on loopback. It checks redirects, subdomains, lookalikes, embedded frames, randomized messages, the arrow game, and persistence after a browser restart.
+The browser suite installs the extension in a temporary Chrome for Testing profile and serves its test sites on loopback. It checks redirects, subdomains, lookalikes, embedded frames, randomized messages, the arrow game, and persistence after a browser restart. It also upgrades an installed copy while Chrome is running and checks that the new game loads with the existing blocklist.

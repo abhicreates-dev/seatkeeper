@@ -11,6 +11,10 @@ const dnr = chrome.declarativeNetRequest;
 let preferences;
 let queue = Promise.resolve();
 
+// A restored Seatkeeper tab can keep the old worker active during an unpacked update.
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+
 // The popup and options tab can submit at the same time. Each operation reads
 // the state committed by its predecessor, including after a failed operation.
 function enqueue(operation) {

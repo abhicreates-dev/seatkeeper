@@ -214,6 +214,8 @@ function setRoundPhase(view, phase) {
   for (const button of arrowButtons) button.disabled = !answering;
   byId("challenge-loading").hidden = phase !== "loading";
   byId("challenge-retry").hidden = phase !== "failed";
+  byId("challenge-reload").hidden = phase !== "incompatible";
+  byId("challenge-reload").disabled = false;
   byId("challenge-replay").hidden = !view.id;
   byId("challenge-replay").disabled = checking;
   byId("challenge-cancel").disabled = checking;
@@ -279,6 +281,15 @@ function revokeChallenge(id) {
   if (id) void request({ type: "cancelChallenge", challengeId: id }).catch(() => {});
 }
 
+function showReloadRecovery(view) {
+  setRoundPhase(view, "incompatible");
+  const manager = document.documentElement.classList.contains("management");
+  challengeError(manager
+    ? "The arrow game needs a reload. After reloading, reopen Seatkeeper from the toolbar to continue."
+    : "Reloading closes this popup. Reopen Seatkeeper from the toolbar to start the arrow game.");
+  byId("challenge-reload").focus();
+}
+
 async function loadChallenge(view, note = "") {
   clearRound(view);
   challengeError(note);
@@ -295,13 +306,18 @@ async function loadChallenge(view, note = "") {
     if (!challenge?.id || !Array.isArray(challenge.sequence) || challenge.sequence.length !== 4
       || !Array.from(challenge.sequence).every(direction => typeof direction === "string" && Object.hasOwn(arrows, direction))) {
       revokeChallenge(challenge?.id);
-      throw new Error("Reload Seatkeeper on chrome://extensions to start the arrow game.");
+      showReloadRecovery(view);
+      return;
     }
     view.id = challenge.id;
     view.sequence = challenge.sequence;
     playSequence(view, note);
   } catch (error) {
     if (openChallenge !== view) return;
+    if (error.message === "Unknown Seatkeeper request.") {
+      showReloadRecovery(view);
+      return;
+    }
     setRoundPhase(view, "failed");
     challengeError(error.message);
     byId("challenge-retry").focus();
@@ -382,6 +398,20 @@ dialog.addEventListener("cancel", event => {
 });
 byId("challenge-retry").addEventListener("click", () => {
   if (openChallenge) void loadChallenge(openChallenge);
+});
+byId("challenge-reload").addEventListener("click", async event => {
+  const view = openChallenge;
+  if (view?.phase !== "incompatible") return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await chrome.runtime.reload();
+  } catch {
+    if (openChallenge !== view) return;
+    button.disabled = false;
+    challengeError("Open chrome://extensions and click Reload on Seatkeeper. Then reopen it from the toolbar.");
+    button.focus();
+  }
 });
 
 function enterDirection(view, direction) {
