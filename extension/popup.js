@@ -38,6 +38,26 @@ async function request(message) {
   return result;
 }
 
+// On an in-place update Chrome may drop the first settings read while it
+// switches workers. A late reply is harmless because this only reads settings.
+async function readState() {
+  const deadlines = state ? [4000] : [1000, 2000, 4000];
+  for (const [index, deadline] of deadlines.entries()) {
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Couldn’t reach Seatkeeper. Try again.")), deadline);
+      });
+      return await Promise.race([request({ type: "getState" }), timeout]);
+    } catch (error) {
+      if (index === deadlines.length - 1) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+
 function makeRow(site) {
   const row = document.createElement("li");
   row.className = "site-row";
@@ -125,7 +145,7 @@ async function refresh() {
     byId("list-text").textContent = "Loading sites…";
   }
   try {
-    const { state: current } = await request({ type: "getState" });
+    const { state: current } = await readState();
     if (version !== readVersion) return;
     state = current;
     render();

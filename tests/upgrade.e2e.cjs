@@ -229,3 +229,41 @@ async function verifyUpgrade(t, warm) {
 
 test('a running math installation upgrades through its in-game reload button', { timeout: 90000 }, t => verifyUpgrade(t, true));
 test('a cold math installation immediately serves the arrow game after an in-place update', { timeout: 90000 }, t => verifyUpgrade(t, false));
+
+test('the popup automatically recovers from a disconnected and then unanswered initial state read', { timeout: 30000 }, async t => {
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: process.env.SEATKEEPER_E2E_HEADED !== '1',
+    args: ['--disable-extensions-except=' + release, '--load-extension=' + release]
+  });
+  t.after(() => context.close());
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const actionUrl = await worker.evaluate(() => chrome.action.getPopup({}));
+  const setup = await context.newPage();
+  await setup.goto(actionUrl);
+  const saved = await send(setup, { type: 'addSite', site: retainedSite });
+  assert.deepEqual(saved.state, { enabled: true, sites: [retainedSite] });
+  await setup.close();
+
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.initialStateReads = [];
+    chrome.runtime.sendMessage = (message, ...args) => {
+      if (message?.type !== 'getState') return sendMessage(message, ...args);
+      if (window.initialStateReads.length === 0) {
+        window.initialStateReads.push('disconnected');
+        return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+      }
+      if (window.initialStateReads.length === 1) {
+        window.initialStateReads.push('unanswered');
+        return new Promise(() => {});
+      }
+      window.initialStateReads.push('sent to worker');
+      return sendMessage(message, ...args);
+    };
+  });
+  await page.goto(actionUrl);
+  await page.getByRole('button', { name: 'Remove ' + retainedSite, exact: true }).waitFor({ timeout: 20000 });
+  assert.deepEqual(await page.evaluate(() => window.initialStateReads), ['disconnected', 'unanswered', 'sent to worker']);
+  assert.equal(await page.getByRole('switch', { checked: true }).isVisible(), true);
+});
