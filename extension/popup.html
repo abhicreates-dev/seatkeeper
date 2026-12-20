@@ -74,11 +74,21 @@
       <a class="text-link open-in-tab" href="popup.html?view=manage" target="_blank" rel="noopener">Open in tab <span class="symbol external" aria-hidden="true"></span></a>
     </footer>
   </div>
-  <dialog id="challenge-dialog" class="challenge-dialog" aria-labelledby="challenge-title" aria-describedby="challenge-instruction">
+  <dialog id="challenge-dialog" class="challenge-dialog" aria-labelledby="challenge-title" aria-describedby="challenge-instruction challenge-focus-note">
     <h2 id="challenge-title" tabindex="-1">Unblock site</h2>
     <p id="challenge-instruction">Enter the integer values that satisfy all three equations.</p>
+    <p id="challenge-focus-note">Switching tabs or apps discards this puzzle.</p>
     <form id="challenge-form" novalidate>
-      <ul id="challenge-equations" aria-label="Equations"></ul>
+      <div id="challenge-problem" hidden>
+        <div class="equation-toolbar">
+          <span id="equation-position"></span>
+          <div class="equation-pager" role="group" aria-label="Browse equations">
+            <button id="equation-previous" type="button" aria-label="Previous equation" aria-controls="challenge-equations"><span class="symbol arrow-left" aria-hidden="true"></span></button>
+            <button id="equation-next" type="button" aria-label="Next equation" aria-controls="challenge-equations"><span class="symbol arrow-left" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <ul id="challenge-equations" aria-labelledby="equation-position" aria-live="polite" aria-atomic="true"></ul>
+      </div>
       <p id="challenge-loading" role="status">Loading equations…</p>
       <div class="challenge-answers">
         <div>

@@ -168,11 +168,26 @@ html.management { width: 100%; }
   font-size: 24px; font-weight: 390; letter-spacing: -.043em; line-height: 1.2;
   overflow-wrap: anywhere;
 }
-#challenge-instruction, #challenge-loading { color: var(--muted); font-size: 13px; line-height: 1.5; }
+#challenge-instruction, #challenge-loading, #challenge-focus-note { color: var(--muted); font-size: 13px; line-height: 1.5; }
 #challenge-instruction { margin-top: 8px; }
+#challenge-focus-note { margin-top: 4px; color: var(--faint); font-size: 12px; }
+#challenge-problem {
+  margin: 16px 0; padding: 7px 12px 12px; border-block: 1px solid var(--line);
+  background: var(--field); user-select: none;
+}
+.equation-toolbar, .equation-pager { display: flex; align-items: center; }
+.equation-toolbar { justify-content: space-between; gap: 8px; }
+#equation-position { color: var(--muted); font: 400 11px/1.4 var(--mono); }
+.equation-pager { gap: 3px; }
+.equation-pager button {
+  display: grid; place-items: center; width: 30px; height: 29px; padding: 0;
+  color: var(--ink); border: 1px solid var(--line-strong); border-radius: 3px; background: transparent;
+}
+.equation-pager button:hover:not(:disabled) { background: var(--hover); border-color: var(--muted); }
+.equation-pager button:disabled { color: var(--faint); opacity: .45; }
+#equation-next .arrow-left { transform: rotate(180deg); }
 #challenge-equations {
-  display: grid; gap: 5px; margin: 18px 0; padding: 14px;
-  list-style: none; border-block: 1px solid var(--line); background: var(--field);
+  margin: 7px 0 0; padding: 0; list-style: none; user-select: none;
   color: var(--ink); font: 400 14px/1.45 var(--mono); font-variant-numeric: tabular-nums;
 }
 #challenge-equations:empty { display: none; }
@@ -192,3 +207,9 @@ html.management { width: 100%; }
   color: var(--muted); font-size: 13px;
 }
 #challenge-cancel:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+@media (pointer: coarse) {
+  .equation-pager button { width: 40px; height: 40px; }
+}
+@media print {
+  #challenge-dialog, #challenge-dialog::backdrop { display: none !important; }
+}

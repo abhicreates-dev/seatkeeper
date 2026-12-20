@@ -279,3 +279,46 @@ test('failed rule or storage updates leave the solved challenge available for a 
   assert.deepEqual(env.storage.seatkeeperChallenges, []);
   assert.equal(env.rules.length, 0);
 });
+
+test('cancelled removal and pause challenges stay revoked after restart without changing blocking', async () => {
+  const saved = { enabled: true, sites: ['one.test', 'two.test'] };
+  const env = { storage: { seatkeeper: saved } };
+  let { send } = await startWorker(env);
+  const removeOne = await solveChallenge(send, 'removeSite', 'one.test');
+  const removeTwo = await solveChallenge(send, 'removeSite', 'two.test');
+  const pause = await solveChallenge(send, 'pause');
+  const rules = structuredClone(env.rules);
+  const replies = await Promise.all([removeOne, pause, removeOne].map(({ challengeId }) =>
+    send('cancelChallenge', { challengeId })));
+  assert.deepEqual(replies, [{ ok: true }, { ok: true }, { ok: true }]);
+
+  ({ send } = await startWorker(env));
+  assert.equal((await send('removeSite', { site: 'one.test', ...removeOne })).code, 'challengeExpired');
+  assert.equal((await send('setEnabled', { enabled: false, ...pause })).code, 'challengeExpired');
+  assert.deepEqual(env.storage.seatkeeper, saved);
+  assert.deepEqual(env.rules, rules);
+  assert.deepEqual(env.storage.seatkeeperChallenges.map(record => record.id), [removeTwo.challengeId]);
+  assert.equal((await send('removeSite', { site: 'two.test', ...removeTwo })).ok, true);
+});
+
+test('a late cancellation of an old ID preserves the replacement, and a queued cancellation wins over submission', async () => {
+  const saved = { enabled: true, sites: ['one.test'] };
+  const env = { storage: { seatkeeper: saved } };
+  const { send } = await startWorker(env);
+  const old = await solveChallenge(send, 'removeSite', 'one.test');
+  const [replacement, cancelledOld] = await Promise.all([
+    solveChallenge(send, 'removeSite', 'one.test'),
+    send('cancelChallenge', { challengeId: old.challengeId })
+  ]);
+  assert.deepEqual(cancelledOld, { ok: true });
+  const pause = await solveChallenge(send, 'pause');
+  const [cancelled, submission] = await Promise.all([
+    send('cancelChallenge', { challengeId: pause.challengeId }),
+    send('setEnabled', { enabled: false, ...pause })
+  ]);
+  assert.deepEqual(cancelled, { ok: true });
+  assert.equal(submission.code, 'challengeExpired');
+  assert.deepEqual((await send('getState')).state, saved);
+  assert.deepEqual(env.rules, buildRules(saved, origin));
+  assert.equal((await send('removeSite', { site: 'one.test', ...replacement })).ok, true);
+});

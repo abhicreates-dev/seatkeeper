@@ -56,6 +56,15 @@ export async function beginChallenge(action, site = null) {
   return challenge;
 }
 
+export async function cancelChallenge(id) {
+  if (typeof id !== 'string' || !id) return;
+  const pending = await pendingChallenges();
+  const remaining = pending.filter(record => record?.id !== id);
+  if (remaining.length !== pending.length) {
+    await chrome.storage.local.set({ [CHALLENGES_KEY]: remaining });
+  }
+}
+
 function parseAnswer(value) {
   if (typeof value !== 'string' || !/^[+-]?\d+$/.test(value.trim())) return NaN;
   const number = Number(value.trim());

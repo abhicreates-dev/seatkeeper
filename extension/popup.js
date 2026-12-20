@@ -207,6 +207,8 @@ function challengeControls(phase) {
   byId("challenge-loading").hidden = !loading;
   byId("challenge-retry").hidden = phase !== "failed";
   byId("challenge-cancel").disabled = checking;
+  byId("equation-previous").disabled = phase !== "ready" || openChallenge.index === 0;
+  byId("equation-next").disabled = phase !== "ready" || openChallenge.index >= openChallenge.equations.length - 1;
   const submit = byId("challenge-submit");
   submit.disabled = phase !== "ready";
   submit.textContent = checking ? "Checking…" : openChallenge.action === "pause" ? "Pause blocking" : "Unblock site";
@@ -225,11 +227,37 @@ function equationText(equation) {
   return terms.join(" ") + " = " + String(equation.total).replace("-", "−");
 }
 
-async function loadChallenge(view, note = "") {
+function showEquation(view, index) {
+  const focus = document.activeElement;
+  view.index = index;
+  const row = document.createElement("li");
+  row.textContent = equationText(view.equations[index]);
+  byId("challenge-equations").replaceChildren(row);
+  byId("equation-position").textContent = "Equation " + (index + 1) + " of " + view.equations.length;
+  byId("challenge-problem").hidden = false;
+  challengeControls("ready");
+  // At either end of the system the other arrow is the available direction.
+  if (focus === byId("equation-next") && focus.disabled) byId("equation-previous").focus();
+  if (focus === byId("equation-previous") && focus.disabled) byId("equation-next").focus();
+}
+
+function clearPuzzle(view) {
   view.id = null;
+  view.equations = [];
+  view.index = 0;
+  byId("challenge-equations").replaceChildren();
+  byId("equation-position").textContent = "";
+  byId("challenge-problem").hidden = true;
   byId("challenge-form").reset();
   for (const field of answerFields) field.removeAttribute("aria-invalid");
-  byId("challenge-equations").replaceChildren();
+}
+
+function revokeChallenge(id) {
+  if (id) void request({ type: "cancelChallenge", challengeId: id }).catch(() => {});
+}
+
+async function loadChallenge(view, note = "") {
+  clearPuzzle(view);
   challengeError(note);
   challengeControls("loading");
   try {
@@ -237,15 +265,13 @@ async function loadChallenge(view, note = "") {
       type: "beginChallenge", action: view.action, ...(view.site && { site: view.site })
     });
     // Canceling and reopening while the worker responds starts a separate dialog.
-    if (openChallenge !== view) return;
-    const rows = challenge.equations.map(equation => {
-      const row = document.createElement("li");
-      row.textContent = equationText(equation);
-      return row;
-    });
-    byId("challenge-equations").replaceChildren(...rows);
+    if (openChallenge !== view) {
+      revokeChallenge(challenge.id);
+      return;
+    }
     view.id = challenge.id;
-    challengeControls("ready");
+    view.equations = challenge.equations;
+    showEquation(view, 0);
     answerFields[0].focus();
   } catch (error) {
     if (openChallenge !== view) return;
@@ -257,17 +283,23 @@ async function loadChallenge(view, note = "") {
 
 function showChallenge(action, trigger, site = "") {
   if (saving || openChallenge) return;
-  openChallenge = { action, site, trigger, id: null };
+  openChallenge = { action, site, trigger, id: null, equations: [], index: 0 };
   byId("challenge-title").textContent = action === "pause" ? "Pause blocking" : "Unblock " + site;
   void loadChallenge(openChallenge);
   dialog.showModal();
   byId("challenge-title").focus();
 }
 
-function closeChallenge() {
+function closeChallenge({ revoke = true, restoreFocus = true } = {}) {
   const previous = openChallenge;
+  if (!previous) return;
+  const id = previous.id;
   openChallenge = null;
+  clearPuzzle(previous);
+  challengeError();
   dialog.close();
+  if (revoke) revokeChallenge(id);
+  if (!restoreFocus) return;
   const trigger = previous?.trigger;
   const replacement = !trigger?.isConnected && previous?.site
     ? [...list.querySelectorAll("button")].find(button => button.dataset.remove === previous.site)
@@ -275,7 +307,48 @@ function closeChallenge() {
   (trigger?.isConnected ? trigger : replacement || input).focus();
 }
 
-byId("challenge-cancel").addEventListener("click", closeChallenge);
+function discardOnLeave() {
+  if (!openChallenge) return;
+  closeChallenge({ restoreFocus: false });
+  setNotice("Puzzle discarded. Open a new challenge to try again.");
+}
+
+window.addEventListener("blur", event => {
+  if (event.target === window) discardOnLeave();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) discardOnLeave();
+});
+window.addEventListener("pagehide", discardOnLeave);
+
+function hasSelectedAnswer(target) {
+  return answerFields.includes(target) && target.selectionStart !== target.selectionEnd;
+}
+
+for (const type of ["copy", "cut", "dragstart", "contextmenu"]) {
+  document.addEventListener(type, event => {
+    if (!openChallenge || hasSelectedAnswer(event.target)) return;
+    if (type === "contextmenu" && answerFields.includes(event.target)) return;
+    event.preventDefault();
+  }, true);
+}
+document.addEventListener("keydown", event => {
+  if (!openChallenge || !(event.ctrlKey || event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if (key === "p" || ((key === "c" || key === "x") && !hasSelectedAnswer(event.target))) {
+    event.preventDefault();
+  }
+}, true);
+
+function pageEquation(offset) {
+  const view = openChallenge;
+  if (!view?.id || saving) return;
+  const index = view.index + offset;
+  if (index >= 0 && index < view.equations.length) showEquation(view, index);
+}
+byId("equation-previous").addEventListener("click", () => pageEquation(-1));
+byId("equation-next").addEventListener("click", () => pageEquation(1));
+byId("challenge-cancel").addEventListener("click", () => closeChallenge());
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
   if (!saving) closeChallenge();
@@ -309,16 +382,18 @@ byId("challenge-form").addEventListener("submit", event => {
   challengeControls("checking");
   void save({ ...message, challengeId: view.id, answers }, {
     after() {
-      closeChallenge();
+      const wasOpen = openChallenge === view;
+      if (wasOpen) closeChallenge({ revoke: false });
       if (pause) {
         byId("announce").textContent = "Website blocking paused.";
       } else {
         setNotice("Removed " + view.site + ".", view.site);
         const remaining = list.querySelectorAll("button");
-        (remaining[Math.min(index, remaining.length - 1)] || byId("undo")).focus();
+        if (wasOpen) (remaining[Math.min(index, remaining.length - 1)] || byId("undo")).focus();
       }
     },
     onError(error) {
+      if (openChallenge !== view) return;
       if (error.code === "challengeExpired") {
         void loadChallenge(view, "That challenge expired. Try these new equations.");
         return;

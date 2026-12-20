@@ -2,7 +2,7 @@ import {
   blockedPage, buildRules, InputError, matchingSite, normalizeSite, readPreferences
 } from './site-rules.js';
 import {
-  beginChallenge, ChallengeError, CHALLENGES_KEY, remainingChallengesAfterSolve, staleChallenge
+  beginChallenge, cancelChallenge, ChallengeError, CHALLENGES_KEY, remainingChallengesAfterSolve, staleChallenge
 } from './challenge.js';
 
 const SETTINGS_KEY = 'seatkeeper';
@@ -99,6 +99,10 @@ function recheckTab(getTab) {
 }
 
 async function handleMessage(message) {
+  if (message?.type === 'cancelChallenge') {
+    await cancelChallenge(message.challengeId);
+    return {};
+  }
   const state = await loadPreferences();
   let next;
   let remainingChallenges;

@@ -13,7 +13,7 @@ const extension = path.resolve(__dirname, '../extension');
 async function launch(profile) {
   return chromium.launchPersistentContext(profile, {
     channel: 'chromium',
-    headless: true,
+    headless: process.env.SEATKEEPER_E2E_HEADED !== '1',
     colorScheme: 'light',
     viewport: { width: 1280, height: 800 },
     args: [
@@ -53,6 +53,7 @@ async function getManager(context, base) {
 }
 
 async function add(manager, value) {
+  await manager.bringToFront();
   const input = manager.getByLabel('Add a website');
   await input.fill(value);
   await input.press('Enter');
@@ -72,10 +73,26 @@ function determinant([[a, b, c], [d, e, f], [g, h, i]]) {
 }
 
 async function solveDialog(dialog) {
-  const rows = dialog.getByRole('listitem');
-  await rows.nth(2).waitFor();
-  const equations = (await rows.allInnerTexts()).map(parseEquation);
-  assert.equal(equations.length, 3);
+  const row = dialog.locator('#challenge-equations > li');
+  const previous = dialog.getByRole('button', { name: 'Previous equation' });
+  const next = dialog.getByRole('button', { name: 'Next equation' });
+  const equations = [];
+  const readPage = async index => {
+    await dialog.getByText('Equation ' + (index + 1) + ' of 3', { exact: true }).waitFor();
+    await row.first().waitFor();
+    assert.equal(await row.count(), 1, 'Only the current equation should be in the document');
+    assert.equal(await previous.isEnabled(), index > 0);
+    assert.equal(await next.isEnabled(), index < 2);
+    return parseEquation(await row.innerText());
+  };
+  for (let index = 0; index < 3; index++) {
+    if (index > 0) await next.click();
+    equations.push(await readPage(index));
+  }
+  for (let index = 1; index >= 0; index--) {
+    await previous.click();
+    assert.deepEqual(await readPage(index), equations[index]);
+  }
   const denominator = determinant(equations);
   assert.notEqual(denominator, 0, 'The printed equations must have a unique solution');
   // Cramer's rule substitutes the printed totals for each variable's column.
@@ -95,10 +112,89 @@ async function submitAnswers(dialog, answers) {
 }
 
 async function openRemoval(page, site) {
+  await page.bringToFront();
   await page.getByRole('button', { name: 'Remove ' + site, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Unblock ' + site, exact: true });
   await dialog.waitFor();
   return dialog;
+}
+
+// Read only the issued ID. All answers come from paging through the visible UI.
+async function challengeId(page, site) {
+  const id = await page.evaluate(async site => {
+    const { seatkeeperChallenges } = await chrome.storage.local.get('seatkeeperChallenges');
+    return seatkeeperChallenges?.find(record => record.action === 'removeSite' && record.site === site)?.id;
+  }, site);
+  assert.ok(id, 'The displayed challenge should have an active ID');
+  return id;
+}
+
+async function assertExpired(page, site, id, [x, y, z]) {
+  const reply = await page.evaluate(message => chrome.runtime.sendMessage(message), {
+    type: 'removeSite', site, challengeId: id, answers: { x: String(x), y: String(y), z: String(z) }
+  });
+  assert.equal(reply.ok, false, 'Correct answers for the closed puzzle must be rejected');
+  assert.equal(reply.code, 'challengeExpired');
+}
+
+async function assertCleared(page) {
+  const dialog = page.locator('#challenge-dialog');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await dialog.locator('#challenge-equations > li').count(), 0);
+  const values = await dialog.locator('.challenge-answers input').evaluateAll(fields => fields.map(field => field.value));
+  assert.deepEqual(values, ['', '', '']);
+}
+
+async function selectPrintedText(page, locator) {
+  const center = await locator.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.dblclick(center.x, center.y);
+  return page.evaluate(() => window.getSelection().toString().trim());
+}
+
+async function checkCopyAndPrint(page, puzzleOpen) {
+  const label = puzzleOpen ? page.locator('#challenge-equations > li') : page.getByRole('heading', { level: 1 });
+  const selection = await selectPrintedText(page, label);
+  assert.equal(selection.length === 0, puzzleOpen, 'Only the puzzle should suppress text selection');
+
+  // Ask Chrome to copy and inspect its trusted event after the page handlers.
+  // Suppress the final OS action to leave the user's clipboard untouched.
+  const copy = await page.evaluate(() => {
+    let result;
+    function observe(event) {
+      result = { trusted: event.isTrusted, prevented: event.defaultPrevented };
+      event.preventDefault();
+    }
+    window.addEventListener('copy', observe);
+    try {
+      document.execCommand('copy');
+    } finally {
+      window.removeEventListener('copy', observe);
+    }
+    return result;
+  });
+  assert.deepEqual(copy, { trusted: true, prevented: puzzleOpen });
+
+  // Capture Chrome's real print shortcut, without opening a system dialog.
+  await page.evaluate(() => {
+    window.printShortcut = undefined;
+    window.addEventListener('keydown', function observe(event) {
+      if (event.key.toLowerCase() !== 'p') return;
+      window.printShortcut = { trusted: event.isTrusted, prevented: event.defaultPrevented };
+      event.preventDefault();
+      window.removeEventListener('keydown', observe);
+    });
+  });
+  await page.keyboard.press('ControlOrMeta+p');
+  assert.deepEqual(await page.evaluate(() => window.printShortcut), { trusted: true, prevented: puzzleOpen });
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await label.isVisible(), !puzzleOpen, 'Chrome print layout should hide the puzzle');
+  await page.emulateMedia({ media: 'screen' });
+  assert.equal(await label.isVisible(), true);
 }
 
 test('the installed extension blocks and manages sites across browser restarts', { timeout: 90000 }, async t => {
@@ -171,6 +267,7 @@ test('the installed extension blocks and manages sites across browser restarts',
   await framePromise;
   assert.ok(hits.some(hit => hit.host === 'distraction.test' && hit.path === '/embed'));
 
+  await manager.bringToFront();
   await manager.getByRole('switch').click();
   const pause = manager.getByRole('dialog', { name: 'Pause blocking', exact: true });
   await pause.waitFor();
@@ -203,15 +300,43 @@ test('the installed extension blocks and manages sites across browser restarts',
   await add(manager, 'another.test');
   await manager.getByRole('button', { name: 'Remove another.test' }).waitFor();
   const bothSites = ['distraction.test', 'another.test'];
+  // Playwright normally makes every tab report that it has focus.
+  const session = await context.newCDPSession(manager);
+  await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  await manager.bringToFront();
   let challenge = await openRemoval(manager, 'distraction.test');
+  const cancelledAnswers = await solveDialog(challenge);
+  const cancelledId = await challengeId(manager, 'distraction.test');
   await checkBlock('distraction.test');
   await challenge.getByRole('button', { name: 'Keep blocking' }).click();
-  await challenge.waitFor({ state: 'hidden' });
+  await assertCleared(manager);
+  await assertExpired(manager, 'distraction.test', cancelledId, cancelledAnswers);
   assert.deepEqual((await getState()).sites, bothSites);
   await checkBlock('distraction.test');
+  await checkCopyAndPrint(manager, false);
+
+  challenge = await openRemoval(manager, 'distraction.test');
+  const abandonedAnswers = await solveDialog(challenge);
+  const abandonedId = await challengeId(manager, 'distraction.test');
+  await checkCopyAndPrint(manager, true);
+  const x = challenge.getByLabel('x', { exact: true });
+  await x.fill(String(abandonedAnswers[0]));
+  await challenge.getByRole('button', { name: 'Next equation' }).click();
+  await challenge.getByLabel('y', { exact: true }).focus();
+  assert.equal(await x.inputValue(), String(abandonedAnswers[0]), 'Internal focus changes preserve progress');
+  assert.equal(await manager.evaluate(() => document.hasFocus()), true);
+  await tab.bringToFront();
+  await manager.waitForFunction(() => !document.hasFocus());
+  await assertCleared(manager);
+  await checkBlock('distraction.test');
+  await manager.bringToFront();
+  await assertExpired(manager, 'distraction.test', abandonedId, abandonedAnswers);
+  assert.deepEqual((await getState()).sites, bothSites);
 
   challenge = await openRemoval(manager, 'distraction.test');
   const wrong = await solveDialog(challenge);
+  assert.notEqual(await challengeId(manager, 'distraction.test'), abandonedId);
+  assert.equal(await challenge.getByLabel('x', { exact: true }).inputValue(), '');
   wrong[0] = wrong[0] === 0 ? 1 : 0;
   await submitAnswers(challenge, wrong);
   await challenge.locator('#challenge-error').waitFor();
@@ -236,11 +361,19 @@ test('the installed extension blocks and manages sites across browser restarts',
   const actionUrl = await manager.evaluate(() => chrome.action.getPopup({}));
   const actionPage = await context.newPage();
   await actionPage.goto(actionUrl);
+  await manager.bringToFront();
   await manager.getByRole('button', { name: 'Add reddit.com' }).click();
   const actionChallenge = await openRemoval(actionPage, 'reddit.com');
   await submitAnswers(actionChallenge, await solveDialog(actionChallenge));
   await actionChallenge.waitFor({ state: 'hidden' });
   await manager.getByRole('button', { name: 'Remove reddit.com' }).waitFor({ state: 'hidden' });
+  const closing = await openRemoval(actionPage, 'another.test');
+  const closingAnswers = await solveDialog(closing);
+  const closingId = await challengeId(actionPage, 'another.test');
+  await actionPage.close();
+  await manager.bringToFront();
+  await assertExpired(manager, 'another.test', closingId, closingAnswers);
+  await checkBlock('another.test');
   // Visit before opening the popup. Chrome must have restored the redirect on its own.
   await context.close();
   context = await launch(profile);
