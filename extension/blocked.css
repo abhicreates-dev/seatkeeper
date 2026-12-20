@@ -1,23 +1,15 @@
-.page {
-  width: min(100% - clamp(40px, 10vw, 144px), 1160px);
-  min-height: 100vh; min-height: 100svh; margin: auto;
-  display: grid; grid-template-rows: auto 1fr;
+body {
+  min-height: 100vh; min-height: 100svh;
+  display: grid; place-items: center;
 }
-.masthead {
-  min-height: 83px; display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; border-bottom: 1px solid var(--line);
-}
-.masthead .brand img { width: 32px; height: 32px; }
-.manage-link { font-size: 13px; }
-.manage-link .external { width: 12px; height: 12px; transform: scale(.86); }
 .intervention {
-  width: min(100%, 1000px); margin: auto;
+  width: min(100% - clamp(40px, 10vw, 144px), 1000px);
   display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(245px, .9fr);
   gap: clamp(40px, 7vw, 100px); align-items: center;
-  padding: clamp(48px, 9vh, 100px) 0 clamp(64px, 15vh, 145px);
+  padding-block: clamp(40px, 7vh, 80px);
 }
 .message { min-width: 0; }
-.blocked-status { color: var(--forest); }
+.blocked-status { color: var(--accent); }
 .blocked-status .stop { width: 14px; height: 14px; }
 h1 {
   max-width: 19ch; margin: 21px 0 17px;
@@ -33,7 +25,6 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 .return-button { margin-top: 29px; padding: 0 17px; }
-.return-button .arrow-left { color: var(--accent); }
 .seat-figure {
   width: 100%; max-width: 370px; justify-self: end; align-self: center;
   border: 1px solid var(--line-strong);
@@ -56,21 +47,16 @@ figcaption {
 .seat-state { display: inline-flex; gap: 7px; align-items: center; color: var(--muted); }
 .seat-state::before { content: ""; width: 6px; height: 6px; border: 1px solid currentColor; }
 @media (max-width: 690px) {
-  .page { width: min(100% - 40px, 490px); }
-  .masthead { min-height: 68px; }
   .intervention {
-    grid-template-columns: 1fr; gap: 36px; padding: 38px 0;
-    align-self: start; margin: 0 auto;
+    width: min(100% - 40px, 360px);
+    grid-template-columns: minmax(0, 1fr); gap: 32px; padding-block: 32px;
   }
   h1 { font-size: clamp(29px, 6.5vw, 36px); }
-  .seat-figure { width: min(100%, 300px); justify-self: start; }
+  .seat-figure { width: 100%; }
   .plate { aspect-ratio: 1.55; }
   .plate img { width: 65%; }
   .return-button { margin-top: 21px; }
 }
 @media (max-width: 340px) {
-  .page { width: calc(100% - 28px); }
-  .brand { gap: 6px; }
-  .wordmark { font-size: 18px; }
-  .manage-link { font-size: 12px; gap: 4px; }
+  .intervention { width: calc(100% - 28px); }
 }

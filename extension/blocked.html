@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f8f8f2">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111412">
   <title>Site blocked · Seatkeeper</title>
   <link rel="icon" href="assets/icon-32.png">
   <link rel="preload" href="assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,31 +13,21 @@
   <script src="blocked.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to message</a>
-  <div class="page">
-    <header class="masthead">
-      <div class="brand" translate="no">
-        <img src="assets/icon-32.png" width="32" height="32" alt="">
-        <span class="wordmark">Seatkeeper</span>
+  <main class="intervention">
+    <div class="message">
+      <p class="eyebrow blocked-status"><span class="symbol stop" aria-hidden="true"></span> Site blocked</p>
+      <h1 id="roast">Go back to work, you lazy motherfucker.</h1>
+      <p class="context"><span id="blocked-site" translate="no">This site</span> is on your blocklist.</p>
+      <button id="back-to-work" class="primary return-button" type="button"><span class="symbol arrow-left" aria-hidden="true"></span> Back to work</button>
+    </div>
+    <figure class="seat-figure">
+      <div class="art-field plate">
+        <i class="mark top-left" aria-hidden="true"></i><i class="mark top-right" aria-hidden="true"></i>
+        <i class="mark bottom-left" aria-hidden="true"></i><i class="mark bottom-right" aria-hidden="true"></i>
+        <img class="chair" src="assets/empty-chair.png" width="288" height="288" alt="An empty green office chair drawn in pixels">
       </div>
-      <a class="text-link manage-link" href="popup.html?view=manage">Manage blocklist <span class="symbol external" aria-hidden="true"></span></a>
-    </header>
-    <main id="main" class="intervention">
-      <div class="message">
-        <p class="eyebrow blocked-status"><span class="symbol stop" aria-hidden="true"></span> Site blocked</p>
-        <h1 id="roast">Go back to work, you lazy motherfucker.</h1>
-        <p class="context"><span id="blocked-site" translate="no">This site</span> is on your blocklist.</p>
-        <button id="back-to-work" class="primary return-button" type="button"><span class="symbol arrow-left" aria-hidden="true"></span> Back to work</button>
-      </div>
-      <figure class="seat-figure">
-        <div class="art-field plate">
-          <i class="mark top-left" aria-hidden="true"></i><i class="mark top-right" aria-hidden="true"></i>
-          <i class="mark bottom-left" aria-hidden="true"></i><i class="mark bottom-right" aria-hidden="true"></i>
-          <img class="chair" src="assets/empty-chair.png" width="288" height="288" alt="An empty green office chair drawn in pixels">
-        </div>
-        <figcaption><span>Your seat</span><span class="seat-state">Vacant</span></figcaption>
-      </figure>
-    </main>
-  </div>
+      <figcaption><span>Your seat</span><span class="seat-state">Vacant</span></figcaption>
+    </figure>
+  </main>
 </body>
 </html>

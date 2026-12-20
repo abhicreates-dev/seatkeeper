@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Seatkeeper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Block the sites you choose and get a blunt, profane reminder when you visit one. Your blocklist stays on this device.",
   "minimum_chrome_version": "101",
   "permissions": ["declarativeNetRequestWithHostAccess", "storage"],

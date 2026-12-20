@@ -14,6 +14,7 @@ async function launch(profile) {
   return chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless: true,
+    colorScheme: 'light',
     viewport: { width: 1280, height: 800 },
     args: [
       '--load-extension=' + extension,
@@ -22,6 +23,26 @@ async function launch(profile) {
       '--no-proxy-server'
     ]
   });
+}
+
+async function assertDarkPage(page) {
+  const theme = await page.evaluate(() => {
+    const swatch = document.createElement('canvas').getContext('2d');
+    for (const element of [document.documentElement, document.body]) {
+      swatch.fillStyle = getComputedStyle(element).backgroundColor;
+      swatch.fillRect(0, 0, 1, 1);
+    }
+    return {
+      prefersLight: matchMedia('(prefers-color-scheme: light)').matches,
+      scheme: getComputedStyle(document.documentElement).colorScheme,
+      background: Array.from(swatch.getImageData(0, 0, 1, 1).data)
+    };
+  });
+  assert.equal(theme.prefersLight, true);
+  assert.deepEqual(theme.scheme.split(/\s+/).filter(token => token !== 'only'), ['dark']);
+  const [red, green, blue, alpha] = theme.background;
+  assert.equal(alpha, 255);
+  assert.ok(0.2126 * red + 0.7152 * green + 0.0722 * blue < 128, 'the page must have a dark background');
 }
 
 async function getManager(context, base) {
@@ -62,6 +83,7 @@ test('the installed extension blocks and manages sites across browser restarts',
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const base = worker.url().split('/').slice(0, 3).join('/');
   let manager = await getManager(context, base);
+  await assertDarkPage(manager);
   let tab = await context.newPage();
   const getState = () => manager.evaluate(async () => {
     const reply = await chrome.runtime.sendMessage({ type: 'getState' });
@@ -119,9 +141,10 @@ test('the installed extension blocks and manages sites across browser restarts',
   tab = await context.newPage();
   await checkBlock('distraction.test');
 
-  await tab.getByRole('link', { name: /manage blocklist/i }).click();
-  await tab.getByRole('textbox').waitFor();
-  await checkBlock('distraction.test');
+  await assertDarkPage(tab);
+  assert.equal(await tab.locator('header, [role="banner"], .masthead').count(), 0);
+  assert.equal(await tab.getByRole('link', { name: /manage blocklist/i, includeHidden: true }).count(), 0);
+  assert.equal(await tab.locator('a[href*="popup.html"]').count(), 0);
   const closed = tab.waitForEvent('close');
   await tab.getByRole('button', { name: /back to work/i }).click();
   await closed;

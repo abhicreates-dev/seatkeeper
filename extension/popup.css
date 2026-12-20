@@ -32,11 +32,11 @@ html:not(.management) .site-list { min-height: 0; }
 .switch-track::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
   border: 1px solid var(--line-strong); box-sizing: border-box;
-  border-radius: 50%; background: var(--surface);
+  border-radius: 50%; background: var(--muted);
 }
-.power[aria-checked="true"] .switch-track { background: var(--forest); border-color: var(--forest); }
+.power[aria-checked="true"] .switch-track { background: var(--accent); border-color: var(--accent); }
 .power[aria-checked="true"] .switch-track::after {
-  transform: translateX(13px); background: var(--accent); border-color: var(--accent);
+  transform: translateX(13px); background: var(--on-accent); border-color: var(--on-accent);
 }
 .power:hover:not(:disabled) .switch-track { outline: 2px solid var(--line); outline-offset: 1px; }
 main { padding: 24px 22px 20px; flex: 1; }
@@ -65,7 +65,6 @@ input {
 input:focus-visible { outline: none; }
 input::placeholder { color: var(--faint); }
 .add-button { min-width: 74px; padding: 0 12px; gap: 5px; }
-.add-button .plus { color: var(--accent); }
 .form-error { margin-top: 7px; font-size: 12px; line-height: 1.45; color: var(--error); }
 .suggestions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
 .quick-label { margin-right: 2px; color: var(--muted); font-size: 11px; }
@@ -101,7 +100,7 @@ h2 { font-size: 14px; font-weight: 480; letter-spacing: -.015em; }
 .site-row:last-child { border-bottom: 0; }
 .site-initial {
   display: grid; place-items: center; flex: none; width: 24px; height: 24px;
-  background: var(--field); color: var(--forest); border-radius: 3px;
+  background: var(--field); color: var(--accent); border-radius: 3px;
   font: 400 12px/1 var(--mono); text-transform: uppercase;
 }
 .domain { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 7px 0; font: 400 12px/1.45 var(--mono); }
@@ -119,7 +118,7 @@ h2 { font-size: 14px; font-weight: 480; letter-spacing: -.015em; }
 #notice-text { overflow-wrap: anywhere; }
 .plain-button {
   flex: none; min-height: 26px; padding: 0 2px; border: 0; background: transparent;
-  text-decoration: underline; text-underline-offset: 3px; color: var(--forest); font-size: 12px;
+  text-decoration: underline; text-underline-offset: 3px; color: var(--accent); font-size: 12px;
 }
 .plain-button:hover { color: var(--ink); text-decoration-thickness: 2px; }
 .popup-footer {
