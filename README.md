@@ -1,0 +1,40 @@
+# Seatkeeper
+
+Seatkeeper is a Chrome extension for the moment you open a site you promised yourself to stay off. Put the site on your blocklist and the next visit opens an intervention with an empty chair, a sarcastic, often profane roast, and a **Back to work** button.
+
+![Seatkeeper interrupting a visit to Reddit with a reminder about the seat you're keeping warm](docs/intervention.png)
+
+## Install in Chrome
+
+1. Download the repository using **Code → Download ZIP**, or clone it. If you downloaded the ZIP, extract it to a folder you plan to keep.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the **extension** folder inside the repository. It contains `manifest.json`.
+4. Open Chrome’s Extensions menu and pin **Seatkeeper**. Click its chair icon to add your first site.
+
+The extension runs directly from that folder. If you update a cloned copy, click the reload icon on Seatkeeper’s card at `chrome://extensions`.
+
+## Use it
+
+<img src="docs/popup.png" width="340" alt="Seatkeeper toolbar popup showing the domain field, blocking switch, and saved sites">
+
+- Enter a domain such as `reddit.com` or paste a web address. Press **Enter** to save it. A domain covers its subdomains, so `reddit.com` also blocks `old.reddit.com`. Enter a specific subdomain to narrow the rule.
+- Open a listed site to see the intervention. Its 16 messages shuffle through a full round before repeating. **Back to work** closes the interrupted tab, or opens Chrome’s new-tab page if it’s the last tab in the window.
+- Click **×** beside a domain to remove it. **Undo** restores it. Use the **Blocking on** switch to pause or resume the whole list.
+
+## How it works
+
+Seatkeeper uses Manifest V3 and Chrome’s declarative network rules to redirect top-level HTTP and HTTPS requests. It also checks existing tabs when you return to them. Blocking `youtube.com` leaves a YouTube embed on an otherwise allowed site accessible.
+
+The extension needs HTTP and HTTPS site access so you can add any domain. Its service worker saves the hostname and pause setting in `chrome.storage.local`. The intervention receives only the matched hostname and remembers which lines it has shown. The font, artwork, and messages are bundled. Everything runs locally.
+
+## Run the tests
+
+Use Node.js 20 or newer. The unit tests run with `npm test`. Run the following commands from the repository root for the browser tests.
+
+```sh
+npm ci
+npx playwright-core install chromium
+npm run test:browser
+```
+
+The browser suite installs the extension in a temporary Chrome for Testing profile and serves its test sites on loopback. It checks redirects, subdomains, lookalikes, embedded frames, randomized messages, validation, settings changes, and persistence after a browser restart.

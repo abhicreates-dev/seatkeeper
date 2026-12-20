@@ -1,0 +1,116 @@
+@font-face {
+  font-family: Geist;
+  src: url("assets/fonts/geist-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --paper: #f8f8f2;
+  --surface: #fdfdf9;
+  --ink: #1e2a22;
+  --muted: #566159;
+  --faint: #69756c;
+  --line: #cfd5c9;
+  --line-strong: #88968a;
+  --field: #e9eddf;
+  --hover: #e8edde;
+  --forest: #234a35;
+  --forest-hover: #183824;
+  --accent: #cfec9d;
+  --error: #923e30;
+  --sans: Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --ring: #427343;
+  font-family: var(--sans);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); }
+button, input, a { font: inherit; }
+button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; color: inherit; }
+button:disabled { cursor: default; }
+a { color: inherit; }
+button, input { border-radius: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+h1, h2, p, figure { margin: 0; }
+h1, h2 { text-wrap: balance; }
+.sr-only, .skip-link:not(:focus) {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.skip-link:focus {
+  position: absolute; z-index: 3; top: 10px; left: 10px;
+  padding: 10px 14px; background: var(--paper);
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand img { width: 30px; height: 30px; image-rendering: pixelated; }
+.wordmark { font-size: 20px; font-weight: 470; letter-spacing: -0.045em; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 9px; color: var(--muted);
+  font: 400 10px/1.3 var(--mono); letter-spacing: 0.09em; text-transform: uppercase;
+}
+.primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 42px; border: 1px solid var(--forest); border-radius: 5px;
+  background: var(--forest); color: var(--paper); font-size: 14px; font-weight: 450;
+}
+.primary:hover:not(:disabled) { background: var(--forest-hover); border-color: var(--forest-hover); }
+.primary:disabled { opacity: .65; }
+.primary:active:not(:disabled) { transform: translateY(1px); }
+.text-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; text-decoration: none; color: var(--muted);
+}
+.text-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.art-field {
+  background-color: var(--field);
+  background-image: url("assets/grid-tile.png");
+  background-position: center;
+}
+.chair { display: block; object-fit: contain; image-rendering: pixelated; }
+.symbol {
+  position: relative; display: inline-block; width: 14px; height: 14px;
+  flex: none; color: inherit;
+}
+.symbol::before, .symbol::after { position: absolute; content: ""; }
+.plus::before, .close::before, .close::after,
+.plus::after {
+  top: 50%; left: 50%; width: 10px; height: 1.5px;
+  background: currentColor; transform: translate(-50%, -50%);
+}
+.plus::after { transform: translate(-50%, -50%) rotate(90deg); }
+.close::before { transform: translate(-50%, -50%) rotate(45deg); }
+.close::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.external::before {
+  top: 2px; right: 2px; width: 7px; height: 7px;
+  border-top: 1.5px solid; border-right: 1.5px solid;
+}
+.external::after {
+  top: 2px; right: 2px; width: 1.5px; height: 12px;
+  background: currentColor; transform-origin: top center; transform: rotate(45deg);
+}
+.arrow-left::before { top: 6px; left: 1px; width: 12px; border-top: 1.5px solid; }
+.arrow-left::after {
+  top: 2.5px; left: 1px; width: 7px; height: 7px; border-left: 1.5px solid;
+  border-bottom: 1.5px solid; transform: rotate(45deg);
+}
+.globe { width: 15px; height: 15px; border: 1.25px solid; border-radius: 50%; }
+.globe::before { inset: -1px 3px; border: 1px solid; border-radius: 50%; }
+.globe::after { left: 0; right: 0; top: calc(50% - .5px); border-top: 1px solid; }
+.lock::before { bottom: 1px; left: 2.5px; width: 9px; height: 7px; border: 1px solid; border-radius: 2px; }
+.lock::after { top: 1px; left: 4.5px; width: 5px; height: 6px; border: 1px solid; border-bottom: 0; border-radius: 4px 4px 0 0; }
+.stop { border: 1.5px solid; border-radius: 50%; }
+.stop::after {
+  width: 9px; left: 1px; top: 5px; border-top: 1.5px solid;
+  transform: rotate(-45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .primary { transition: transform 100ms ease-out; }
+}
