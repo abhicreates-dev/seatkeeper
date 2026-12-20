@@ -105,29 +105,18 @@ async function startWorker(environment) {
   return { send, runtime, tabs, windows };
 }
 
-// Solve from the public puzzle exactly as a client must. The worker never
-// returns a solution and its verifier uses direct substitution.
 async function solveChallenge(send, action, site) {
   const reply = await send('beginChallenge', { action, site });
   assert.equal(reply.ok, true, reply.error);
-  const { id, equations } = reply.challenge;
-  assert.deepEqual(Object.keys(reply.challenge).sort(), ['equations', 'id']);
+  const { id, sequence } = reply.challenge;
+  assert.deepEqual(Object.keys(reply.challenge).sort(), ['id', 'sequence']);
   assert.equal(typeof id, 'string');
-  assert.equal(equations.length, 3);
-  const determinant = ([[a, b, c], [d, e, f], [g, h, i]]) =>
-    a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-  const columns = ['x', 'y', 'z'];
-  const matrix = equations.map(row => columns.map(variable => row[variable]));
-  const divisor = determinant(matrix);
-  assert.ok(Math.abs(divisor) >= 20);
-  const answers = {};
-  for (const [index, name] of columns.entries()) {
-    const substituted = matrix.map((row, i) => row.map((value, j) => j === index ? equations[i].total : value));
-    const answer = determinant(substituted) / divisor;
-    assert.ok(Number.isSafeInteger(answer));
-    answers[name] = String(answer);
+  assert.equal(sequence.length, 4);
+  for (const [index, direction] of sequence.entries()) {
+    assert.ok(['up', 'right', 'down', 'left'].includes(direction));
+    assert.notEqual(direction, sequence[index - 1]);
   }
-  return { challengeId: id, answers };
+  return { challengeId: id, sequence: [...sequence] };
 }
 
 test('concurrent popup mutations preserve all changes and disabled lists survive a restart', async () => {
@@ -210,19 +199,15 @@ test('pausing with an empty list requires a solution and removing from a paused 
   const { send } = await startWorker(env);
   assert.equal((await send('setEnabled', { enabled: false })).code, 'challengeExpired');
   const pause = await solveChallenge(send, 'pause');
-  for (const answers of [
-    {}, { ...pause.answers, x: Number(pause.answers.x) }, { ...pause.answers, z: '1e0' },
-    { ...pause.answers, y: ' ' }, { ...pause.answers, z: pause.answers.z + '.0' },
-    { ...pause.answers, x: String(Number(pause.answers.x) + 1) }
+  const [first, second, third, fourth] = pause.sequence;
+  for (const sequence of [
+    undefined, null, {}, pause.sequence.join(','), [], [first, second, third], [...pause.sequence, first],
+    [second, first, third, fourth], [first.toUpperCase(), second, third, fourth], [0, second, third, fourth]
   ]) {
-    assert.equal((await send('setEnabled', { enabled: false, ...pause, answers })).code, 'wrongAnswer');
+    assert.equal((await send('setEnabled', { enabled: false, ...pause, sequence })).code, 'wrongAnswer');
   }
   assert.deepEqual(await send('getState'), { ok: true, state: { enabled: true, sites: [] } });
-  const padded = Object.fromEntries(Object.entries(pause.answers).map(([key, value]) => {
-    const sign = Number(value) < 0 ? '-' : '+';
-    return [key, ' ' + sign + '0' + Math.abs(Number(value)) + ' '];
-  }));
-  assert.equal((await send('setEnabled', { enabled: false, ...pause, answers: padded })).ok, true);
+  assert.equal((await send('setEnabled', { enabled: false, ...pause })).ok, true);
   assert.equal((await send('setEnabled', { enabled: false, ...pause })).code, 'challengeExpired');
   await send('addSite', { site: 'example.test' });
   assert.equal((await send('removeSite', { site: 'example.test' })).code, 'challengeExpired');
@@ -230,6 +215,26 @@ test('pausing with an empty list requires a solution and removing from a paused 
   assert.equal((await send('removeSite', { site: 'example.test', ...remove })).ok, true);
   assert.equal((await send('setEnabled', { enabled: true })).ok, true);
   assert.equal((await send('setEnabled', { enabled: false, ...pause })).code, 'challengeExpired');
+});
+
+test('old math challenges expire on upgrade while settings and valid arrow sessions survive', async () => {
+  const saved = { enabled: true, sites: ['example.test'] };
+  const legacy = { id: 'old-math', action: 'removeSite', site: 'example.test', equations: [
+    { x: 2, y: 0, z: 0, total: 2 }, { x: 0, y: 3, z: 0, total: 6 }, { x: 0, y: 0, z: 4, total: 12 }
+  ] };
+  const valid = { id: 'arrow-game', action: 'pause', site: null, sequence: ['left', 'up', 'down', 'right'] };
+  const env = { storage: { seatkeeper: saved, seatkeeperChallenges: [legacy, valid] } };
+  const { send } = await startWorker(env);
+  for (const submission of [{ answers: { x: '1', y: '2', z: '3' } }, { sequence: valid.sequence }]) {
+    const reply = await send('removeSite', { site: 'example.test', challengeId: legacy.id, ...submission });
+    assert.equal(reply.code, 'challengeExpired');
+  }
+  assert.deepEqual((await send('getState')).state, saved);
+  assert.deepEqual(env.rules, buildRules(saved, origin));
+  const replacement = await solveChallenge(send, 'removeSite', 'example.test');
+  assert.ok(env.storage.seatkeeperChallenges.every(record => !('equations' in record)));
+  assert.equal((await send('setEnabled', { enabled: false, challengeId: valid.id, sequence: valid.sequence })).ok, true);
+  assert.equal((await send('removeSite', { site: 'example.test', ...replacement })).ok, true);
 });
 
 test('challenge is tied to its action and site, survives worker restart and cannot be replayed after undo', async () => {

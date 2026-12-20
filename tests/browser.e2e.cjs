@@ -59,56 +59,51 @@ async function add(manager, value) {
   await input.press('Enter');
 }
 
-// Read the equations a person sees, including a minus sign or an implicit 1.
-function parseEquation(text) {
-  const line = text.replace(/\s/g, '').replaceAll('−', '-');
-  const parts = /^([+-]?\d*)x([+-]\d*)y([+-]\d*)z=([+-]?\d+)$/.exec(line);
-  assert.ok(parts, 'Expected a readable x, y, z equation: ' + text);
-  const coefficient = term => Number(term + (/\d$/.test(term) ? '' : '1'));
-  return [...parts.slice(1, 4).map(coefficient), Number(parts[4])];
+const arrowSymbols = { up: '↑', right: '→', down: '↓', left: '←' };
+const directionName = direction => direction[0].toUpperCase() + direction.slice(1);
+
+async function waitForProgress(dialog, count) {
+  await dialog.locator('#sequence-position').filter({ hasText: count + ' of 4 entered' }).waitFor();
 }
 
-function determinant([[a, b, c], [d, e, f], [g, h, i]]) {
-  return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+// Read each timed word and glyph together at its numbered position.
+async function watchSequence(dialog) {
+  const sequence = [];
+  for (let step = 1; step <= 4; step++) {
+    const cue = await dialog.page().waitForFunction(step => {
+      const stage = document.querySelector('#challenge-dialog[open]');
+      const position = stage?.querySelector('#sequence-position');
+      const word = stage?.querySelector('#cue-direction');
+      const glyph = stage?.querySelector('#cue-arrow');
+      const expected = 'arrow ' + step + ' of 4';
+      if (position?.innerText.trim().toLowerCase() === expected && word?.innerText && glyph?.innerText
+          && word.checkVisibility() && glyph.checkVisibility()) {
+        return { direction: word.innerText.trim().toLowerCase(), symbol: glyph.innerText.trim() };
+      }
+    }, step, { timeout: 7000 });
+    const { direction, symbol } = await cue.jsonValue();
+    await cue.dispose();
+    assert.ok(Object.hasOwn(arrowSymbols, direction), 'The cue should name a direction');
+    assert.equal(symbol, arrowSymbols[direction]);
+    sequence.push(direction);
+  }
+  await waitForProgress(dialog, 0);
+  assert.equal(await dialog.locator('#sequence-cue').isVisible(), false);
+  assert.equal(await dialog.locator('#cue-direction').textContent(), '');
+  return sequence;
 }
 
-async function solveDialog(dialog) {
-  const row = dialog.locator('#challenge-equations > li');
-  const previous = dialog.getByRole('button', { name: 'Previous equation' });
-  const next = dialog.getByRole('button', { name: 'Next equation' });
-  const equations = [];
-  const readPage = async index => {
-    await dialog.getByText('Equation ' + (index + 1) + ' of 3', { exact: true }).waitFor();
-    await row.first().waitFor();
-    assert.equal(await row.count(), 1, 'Only the current equation should be in the document');
-    assert.equal(await previous.isEnabled(), index > 0);
-    assert.equal(await next.isEnabled(), index < 2);
-    return parseEquation(await row.innerText());
-  };
-  for (let index = 0; index < 3; index++) {
-    if (index > 0) await next.click();
-    equations.push(await readPage(index));
+async function enterArrows(dialog, directions, method) {
+  for (const direction of directions) {
+    const name = directionName(direction);
+    if (method === 'keyboard') await dialog.page().keyboard.press('Arrow' + name);
+    else await dialog.getByRole('button', { name, exact: true }).click();
   }
-  for (let index = 1; index >= 0; index--) {
-    await previous.click();
-    assert.deepEqual(await readPage(index), equations[index]);
-  }
-  const denominator = determinant(equations);
-  assert.notEqual(denominator, 0, 'The printed equations must have a unique solution');
-  // Cramer's rule substitutes the printed totals for each variable's column.
-  return [0, 1, 2].map(column => {
-    const matrix = equations.map(row => row.slice(0, 3).map((value, index) => index === column ? row[3] : value));
-    const solution = determinant(matrix) / denominator;
-    assert.ok(Number.isSafeInteger(solution), 'The printed equations must have integer answers');
-    return solution;
-  });
 }
 
-async function submitAnswers(dialog, answers) {
-  for (const [index, variable] of ['x', 'y', 'z'].entries()) {
-    await dialog.getByLabel(variable, { exact: true }).fill(String(answers[index]));
-  }
-  await dialog.locator('button[type="submit"]').click();
+function wrongOrder([first, second, third, fourth]) {
+  assert.notEqual(first, second, 'Consecutive cues should be distinguishable');
+  return [second, first, third, fourth];
 }
 
 async function openRemoval(page, site) {
@@ -119,7 +114,7 @@ async function openRemoval(page, site) {
   return dialog;
 }
 
-// Read only the issued ID. All answers come from paging through the visible UI.
+// Read only the issued ID. All directions come from the visible playback.
 async function challengeId(page, site) {
   const id = await page.evaluate(async site => {
     const { seatkeeperChallenges } = await chrome.storage.local.get('seatkeeperChallenges');
@@ -129,20 +124,20 @@ async function challengeId(page, site) {
   return id;
 }
 
-async function assertExpired(page, site, id, [x, y, z]) {
+async function assertExpired(page, site, id, sequence) {
   const reply = await page.evaluate(message => chrome.runtime.sendMessage(message), {
-    type: 'removeSite', site, challengeId: id, answers: { x: String(x), y: String(y), z: String(z) }
+    type: 'removeSite', site, challengeId: id, sequence
   });
-  assert.equal(reply.ok, false, 'Correct answers for the closed puzzle must be rejected');
+  assert.equal(reply.ok, false, 'The correct sequence from a closed challenge must be rejected');
   assert.equal(reply.code, 'challengeExpired');
 }
 
 async function assertCleared(page) {
   const dialog = page.locator('#challenge-dialog');
   await dialog.waitFor({ state: 'hidden' });
-  assert.equal(await dialog.locator('#challenge-equations > li').count(), 0);
-  const values = await dialog.locator('.challenge-answers input').evaluateAll(fields => fields.map(field => field.value));
-  assert.deepEqual(values, ['', '', '']);
+  for (const selector of ['#cue-direction', '#cue-arrow', '#sequence-position']) {
+    assert.equal(await dialog.locator(selector).textContent(), '');
+  }
 }
 
 async function selectPrintedText(page, locator) {
@@ -157,7 +152,7 @@ async function selectPrintedText(page, locator) {
 }
 
 async function checkCopyAndPrint(page, puzzleOpen) {
-  const label = puzzleOpen ? page.locator('#challenge-equations > li') : page.getByRole('heading', { level: 1 });
+  const label = puzzleOpen ? page.locator('#sequence-position') : page.getByRole('heading', { level: 1 });
   const selection = await selectPrintedText(page, label);
   assert.equal(selection.length === 0, puzzleOpen, 'Only the puzzle should suppress text selection');
 
@@ -197,7 +192,7 @@ async function checkCopyAndPrint(page, puzzleOpen) {
   assert.equal(await label.isVisible(), true);
 }
 
-test('the installed extension blocks and manages sites across browser restarts', { timeout: 90000 }, async t => {
+test('the installed extension gates unblocking and pausing with the arrow game across restarts', { timeout: 120000 }, async t => {
   const hits = [];
   const server = http.createServer((request, response) => {
     hits.push({ host: request.headers.host.split(':')[0], path: request.url });
@@ -271,9 +266,27 @@ test('the installed extension blocks and manages sites across browser restarts',
   await manager.getByRole('switch').click();
   const pause = manager.getByRole('dialog', { name: 'Pause blocking', exact: true });
   await pause.waitFor();
+  const [pauseSequence] = await Promise.all([
+    watchSequence(pause),
+    (async () => {
+      await pause.getByText('Arrow 1 of 4', { exact: true }).waitFor();
+      assert.equal(await pause.locator('#arrow-pad').isVisible(), false);
+      await manager.keyboard.press('ArrowRight');
+    })()
+  ]);
   assert.equal((await getState()).enabled, true);
   await checkBlock('distraction.test');
-  await submitAnswers(pause, await solveDialog(pause));
+  await enterArrows(pause, wrongOrder(pauseSequence), 'keyboard');
+  await pause.locator('#challenge-error').waitFor();
+  await waitForProgress(pause, 0);
+  assert.equal((await getState()).enabled, true);
+  await checkBlock('distraction.test');
+
+  await enterArrows(pause, pauseSequence.slice(0, 1), 'pointer');
+  await waitForProgress(pause, 1);
+  await pause.getByRole('button', { name: 'Replay sequence' }).click();
+  assert.deepEqual(await watchSequence(pause), pauseSequence);
+  await enterArrows(pause, pauseSequence, 'pointer');
   await manager.getByRole('switch', { checked: false }).waitFor();
   await tab.goto(site('distraction.test'));
   assert.equal(await tab.title(), 'Fixture');
@@ -305,45 +318,52 @@ test('the installed extension blocks and manages sites across browser restarts',
   await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   await manager.bringToFront();
   let challenge = await openRemoval(manager, 'distraction.test');
-  const cancelledAnswers = await solveDialog(challenge);
+  await challenge.getByText('Arrow 1 of 4', { exact: true }).waitFor();
+  await manager.keyboard.press('Escape');
+  await assertCleared(manager);
+  await checkBlock('distraction.test');
+
+  challenge = await openRemoval(manager, 'distraction.test');
+  const cancelledSequence = await watchSequence(challenge);
   const cancelledId = await challengeId(manager, 'distraction.test');
   await checkBlock('distraction.test');
   await challenge.getByRole('button', { name: 'Keep blocking' }).click();
   await assertCleared(manager);
-  await assertExpired(manager, 'distraction.test', cancelledId, cancelledAnswers);
+  await assertExpired(manager, 'distraction.test', cancelledId, cancelledSequence);
   assert.deepEqual((await getState()).sites, bothSites);
   await checkBlock('distraction.test');
   await checkCopyAndPrint(manager, false);
 
   challenge = await openRemoval(manager, 'distraction.test');
-  const abandonedAnswers = await solveDialog(challenge);
+  const abandonedSequence = await watchSequence(challenge);
   const abandonedId = await challengeId(manager, 'distraction.test');
   await checkCopyAndPrint(manager, true);
-  const x = challenge.getByLabel('x', { exact: true });
-  await x.fill(String(abandonedAnswers[0]));
-  await challenge.getByRole('button', { name: 'Next equation' }).click();
-  await challenge.getByLabel('y', { exact: true }).focus();
-  assert.equal(await x.inputValue(), String(abandonedAnswers[0]), 'Internal focus changes preserve progress');
+  const key = 'Arrow' + directionName(abandonedSequence[0]);
+  await manager.keyboard.down(key);
+  await manager.keyboard.down(key);
+  await manager.keyboard.up(key);
+  await waitForProgress(challenge, 1);
+  await challenge.getByRole('button', { name: 'Replay sequence' }).focus();
+  await waitForProgress(challenge, 1);
   assert.equal(await manager.evaluate(() => document.hasFocus()), true);
   await tab.bringToFront();
   await manager.waitForFunction(() => !document.hasFocus());
   await assertCleared(manager);
   await checkBlock('distraction.test');
   await manager.bringToFront();
-  await assertExpired(manager, 'distraction.test', abandonedId, abandonedAnswers);
+  await assertExpired(manager, 'distraction.test', abandonedId, abandonedSequence);
   assert.deepEqual((await getState()).sites, bothSites);
 
   challenge = await openRemoval(manager, 'distraction.test');
-  const wrong = await solveDialog(challenge);
+  const sequence = await watchSequence(challenge);
   assert.notEqual(await challengeId(manager, 'distraction.test'), abandonedId);
-  assert.equal(await challenge.getByLabel('x', { exact: true }).inputValue(), '');
-  wrong[0] = wrong[0] === 0 ? 1 : 0;
-  await submitAnswers(challenge, wrong);
+  await enterArrows(challenge, wrongOrder(sequence), 'pointer');
   await challenge.locator('#challenge-error').waitFor();
+  await waitForProgress(challenge, 0);
   assert.deepEqual((await getState()).sites, bothSites);
   await checkBlock('distraction.test');
 
-  await submitAnswers(challenge, await solveDialog(challenge));
+  await enterArrows(challenge, sequence, 'keyboard');
   await challenge.waitFor({ state: 'hidden' });
   await remove().waitFor({ state: 'hidden' });
   await tab.goto(site('distraction.test'));
@@ -364,15 +384,15 @@ test('the installed extension blocks and manages sites across browser restarts',
   await manager.bringToFront();
   await manager.getByRole('button', { name: 'Add reddit.com' }).click();
   const actionChallenge = await openRemoval(actionPage, 'reddit.com');
-  await submitAnswers(actionChallenge, await solveDialog(actionChallenge));
+  await enterArrows(actionChallenge, await watchSequence(actionChallenge), 'pointer');
   await actionChallenge.waitFor({ state: 'hidden' });
   await manager.getByRole('button', { name: 'Remove reddit.com' }).waitFor({ state: 'hidden' });
   const closing = await openRemoval(actionPage, 'another.test');
-  const closingAnswers = await solveDialog(closing);
+  const closingSequence = await watchSequence(closing);
   const closingId = await challengeId(actionPage, 'another.test');
   await actionPage.close();
   await manager.bringToFront();
-  await assertExpired(manager, 'another.test', closingId, closingAnswers);
+  await assertExpired(manager, 'another.test', closingId, closingSequence);
   await checkBlock('another.test');
   // Visit before opening the popup. Chrome must have restored the redirect on its own.
   await context.close();

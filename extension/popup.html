@@ -76,41 +76,30 @@
   </div>
   <dialog id="challenge-dialog" class="challenge-dialog" aria-labelledby="challenge-title" aria-describedby="challenge-instruction challenge-focus-note">
     <h2 id="challenge-title" tabindex="-1">Unblock site</h2>
-    <p id="challenge-instruction">Enter the integer values that satisfy all three equations.</p>
-    <p id="challenge-focus-note">Switching tabs or apps discards this puzzle.</p>
-    <form id="challenge-form" novalidate>
-      <div id="challenge-problem" hidden>
-        <div class="equation-toolbar">
-          <span id="equation-position"></span>
-          <div class="equation-pager" role="group" aria-label="Browse equations">
-            <button id="equation-previous" type="button" aria-label="Previous equation" aria-controls="challenge-equations"><span class="symbol arrow-left" aria-hidden="true"></span></button>
-            <button id="equation-next" type="button" aria-label="Next equation" aria-controls="challenge-equations"><span class="symbol arrow-left" aria-hidden="true"></span></button>
-          </div>
-        </div>
-        <ul id="challenge-equations" aria-labelledby="equation-position" aria-live="polite" aria-atomic="true"></ul>
-      </div>
-      <p id="challenge-loading" role="status">Loading equations…</p>
-      <div class="challenge-answers">
-        <div>
-          <label for="answer-x">x</label>
-          <input id="answer-x" name="x" type="text" autocomplete="off" spellcheck="false" aria-describedby="challenge-error" required>
-        </div>
-        <div>
-          <label for="answer-y">y</label>
-          <input id="answer-y" name="y" type="text" autocomplete="off" spellcheck="false" aria-describedby="challenge-error" required>
-        </div>
-        <div>
-          <label for="answer-z">z</label>
-          <input id="answer-z" name="z" type="text" autocomplete="off" spellcheck="false" aria-describedby="challenge-error" required>
+    <p id="challenge-instruction">Watch four arrows, then repeat them with the buttons or your arrow keys.</p>
+    <p id="challenge-focus-note">Switching tabs or apps discards this round.</p>
+    <div id="challenge-stage" hidden>
+      <div aria-live="polite" aria-atomic="true">
+        <p id="sequence-position"></p>
+        <div id="sequence-cue" hidden>
+          <span id="cue-arrow" aria-hidden="true"></span>
+          <span id="cue-direction"></span>
         </div>
       </div>
-      <p id="challenge-error" class="form-error" role="status" hidden></p>
-      <button id="challenge-retry" type="button" class="plain-button" hidden>Retry loading equations</button>
-      <div class="challenge-actions">
-        <button id="challenge-submit" class="primary" type="submit" disabled>Unblock site</button>
-        <button id="challenge-cancel" type="button">Keep blocking</button>
+      <div id="arrow-pad" role="group" aria-label="Repeat the directions" hidden>
+        <button type="button" data-direction="up" aria-label="Up" disabled><span aria-hidden="true">↑</span> Up</button>
+        <button type="button" data-direction="left" aria-label="Left" disabled><span aria-hidden="true">←</span> Left</button>
+        <button type="button" data-direction="down" aria-label="Down" disabled><span aria-hidden="true">↓</span> Down</button>
+        <button type="button" data-direction="right" aria-label="Right" disabled><span aria-hidden="true">→</span> Right</button>
       </div>
-    </form>
+    </div>
+    <p id="challenge-loading" role="status">Loading sequence…</p>
+    <p id="challenge-error" class="form-error" role="status" hidden></p>
+    <button id="challenge-retry" type="button" class="plain-button" hidden>Retry loading sequence</button>
+    <div class="challenge-actions">
+      <button id="challenge-replay" type="button" class="plain-button" hidden>Replay sequence</button>
+      <button id="challenge-cancel" type="button">Keep blocking</button>
+    </div>
   </dialog>
 </body>
 </html>

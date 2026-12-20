@@ -4,7 +4,11 @@ const list = byId("site-list");
 const power = byId("power");
 const suggestionButtons = [...document.querySelectorAll(".suggestion")];
 const dialog = byId("challenge-dialog");
-const answerFields = [...document.querySelectorAll(".challenge-answers input")];
+const arrowButtons = [...document.querySelectorAll("#arrow-pad button")];
+const arrows = { up: "↑", right: "→", down: "↓", left: "←" };
+const keyDirections = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
+const CUE_DURATION_MS = 1050;
+const CUE_GAP_MS = 160;
 
 // Chrome sizes an action popup to its document. The same page can fill a tab.
 const forceManage = new URLSearchParams(location.search).get("view") === "manage";
@@ -199,57 +203,76 @@ function challengeError(message = "") {
   error.textContent = message;
 }
 
-function challengeControls(phase) {
+function setRoundPhase(view, phase) {
+  view.phase = phase;
+  const watching = phase === "watching";
+  const answering = phase === "answering";
   const checking = phase === "checking";
-  const loading = phase === "loading";
-  for (const field of answerFields) field.disabled = phase !== "ready";
-  byId("challenge-form").setAttribute("aria-busy", String(loading || checking));
-  byId("challenge-loading").hidden = !loading;
+  byId("challenge-stage").hidden = !(watching || answering || checking);
+  byId("sequence-cue").hidden = !watching;
+  byId("arrow-pad").hidden = !(answering || checking);
+  for (const button of arrowButtons) button.disabled = !answering;
+  byId("challenge-loading").hidden = phase !== "loading";
   byId("challenge-retry").hidden = phase !== "failed";
+  byId("challenge-replay").hidden = !view.id;
+  byId("challenge-replay").disabled = checking;
   byId("challenge-cancel").disabled = checking;
-  byId("equation-previous").disabled = phase !== "ready" || openChallenge.index === 0;
-  byId("equation-next").disabled = phase !== "ready" || openChallenge.index >= openChallenge.equations.length - 1;
-  const submit = byId("challenge-submit");
-  submit.disabled = phase !== "ready";
-  submit.textContent = checking ? "Checking…" : openChallenge.action === "pause" ? "Pause blocking" : "Unblock site";
 }
 
-function equationText(equation) {
-  const terms = [];
-  for (const variable of ["x", "y", "z"]) {
-    const coefficient = equation[variable];
-    if (!coefficient) continue;
-    const sign = coefficient < 0 ? "−" : "+";
-    const prefix = terms.length ? sign + " " : coefficient < 0 ? "−" : "";
-    const amount = Math.abs(coefficient);
-    terms.push(prefix + (amount === 1 ? "" : amount) + variable);
-  }
-  return terms.join(" ") + " = " + String(equation.total).replace("-", "−");
+function clearCue() {
+  byId("cue-arrow").textContent = "";
+  byId("cue-direction").textContent = "";
 }
 
-function showEquation(view, index) {
-  const focus = document.activeElement;
-  view.index = index;
-  const row = document.createElement("li");
-  row.textContent = equationText(view.equations[index]);
-  byId("challenge-equations").replaceChildren(row);
-  byId("equation-position").textContent = "Equation " + (index + 1) + " of " + view.equations.length;
-  byId("challenge-problem").hidden = false;
-  challengeControls("ready");
-  // At either end of the system the other arrow is the available direction.
-  if (focus === byId("equation-next") && focus.disabled) byId("equation-previous").focus();
-  if (focus === byId("equation-previous") && focus.disabled) byId("equation-next").focus();
-}
-
-function clearPuzzle(view) {
+function clearRound(view) {
+  clearTimeout(view.timer);
   view.id = null;
-  view.equations = [];
-  view.index = 0;
-  byId("challenge-equations").replaceChildren();
-  byId("equation-position").textContent = "";
-  byId("challenge-problem").hidden = true;
-  byId("challenge-form").reset();
-  for (const field of answerFields) field.removeAttribute("aria-invalid");
+  view.sequence = [];
+  view.entered = [];
+  clearCue();
+  byId("sequence-position").textContent = "";
+  setRoundPhase(view, "idle");
+}
+
+function showEntryCount(view) {
+  byId("sequence-position").textContent = "Your turn · " + view.entered.length + " of " + view.sequence.length + " entered";
+}
+
+function startAnswering(view) {
+  clearCue();
+  view.entered = [];
+  setRoundPhase(view, "answering");
+  showEntryCount(view);
+  if (document.activeElement === byId("challenge-title") || !dialog.contains(document.activeElement)) {
+    arrowButtons[0].focus();
+  }
+}
+
+function playSequence(view, note = "") {
+  clearTimeout(view.timer);
+  view.entered = [];
+  challengeError(note);
+  clearCue();
+  setRoundPhase(view, "watching");
+  byId("sequence-position").textContent = "Get ready…";
+
+  function showCue(index) {
+    if (openChallenge !== view || view.phase !== "watching") return;
+    const direction = view.sequence[index];
+    byId("sequence-position").textContent = "Arrow " + (index + 1) + " of " + view.sequence.length;
+    byId("cue-arrow").textContent = arrows[direction];
+    byId("cue-direction").textContent = direction[0].toUpperCase() + direction.slice(1);
+    view.timer = setTimeout(() => {
+      if (openChallenge !== view || view.phase !== "watching") return;
+      if (index + 1 === view.sequence.length) {
+        startAnswering(view);
+      } else {
+        clearCue();
+        view.timer = setTimeout(() => showCue(index + 1), CUE_GAP_MS);
+      }
+    }, CUE_DURATION_MS);
+  }
+  view.timer = setTimeout(() => showCue(0), 350);
 }
 
 function revokeChallenge(id) {
@@ -257,25 +280,29 @@ function revokeChallenge(id) {
 }
 
 async function loadChallenge(view, note = "") {
-  clearPuzzle(view);
+  clearRound(view);
   challengeError(note);
-  challengeControls("loading");
+  setRoundPhase(view, "loading");
   try {
     const { challenge } = await request({
       type: "beginChallenge", action: view.action, ...(view.site && { site: view.site })
     });
     // Canceling and reopening while the worker responds starts a separate dialog.
     if (openChallenge !== view) {
-      revokeChallenge(challenge.id);
+      revokeChallenge(challenge?.id);
       return;
     }
+    if (!challenge?.id || !Array.isArray(challenge.sequence) || challenge.sequence.length !== 4
+      || !Array.from(challenge.sequence).every(direction => typeof direction === "string" && Object.hasOwn(arrows, direction))) {
+      revokeChallenge(challenge?.id);
+      throw new Error("Reload Seatkeeper on chrome://extensions to start the arrow game.");
+    }
     view.id = challenge.id;
-    view.equations = challenge.equations;
-    showEquation(view, 0);
-    answerFields[0].focus();
+    view.sequence = challenge.sequence;
+    playSequence(view, note);
   } catch (error) {
     if (openChallenge !== view) return;
-    challengeControls("failed");
+    setRoundPhase(view, "failed");
     challengeError(error.message);
     byId("challenge-retry").focus();
   }
@@ -283,7 +310,7 @@ async function loadChallenge(view, note = "") {
 
 function showChallenge(action, trigger, site = "") {
   if (saving || openChallenge) return;
-  openChallenge = { action, site, trigger, id: null, equations: [], index: 0 };
+  openChallenge = { action, site, trigger, id: null, sequence: [], entered: [], phase: "idle", timer: null };
   byId("challenge-title").textContent = action === "pause" ? "Pause blocking" : "Unblock " + site;
   void loadChallenge(openChallenge);
   dialog.showModal();
@@ -295,7 +322,7 @@ function closeChallenge({ revoke = true, restoreFocus = true } = {}) {
   if (!previous) return;
   const id = previous.id;
   openChallenge = null;
-  clearPuzzle(previous);
+  clearRound(previous);
   challengeError();
   dialog.close();
   if (revoke) revokeChallenge(id);
@@ -310,7 +337,7 @@ function closeChallenge({ revoke = true, restoreFocus = true } = {}) {
 function discardOnLeave() {
   if (!openChallenge) return;
   closeChallenge({ restoreFocus: false });
-  setNotice("Puzzle discarded. Open a new challenge to try again.");
+  setNotice("Round discarded. Open a new challenge to try again.");
 }
 
 window.addEventListener("blur", event => {
@@ -321,33 +348,33 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", discardOnLeave);
 
-function hasSelectedAnswer(target) {
-  return answerFields.includes(target) && target.selectionStart !== target.selectionEnd;
-}
-
 for (const type of ["copy", "cut", "dragstart", "contextmenu"]) {
   document.addEventListener(type, event => {
-    if (!openChallenge || hasSelectedAnswer(event.target)) return;
-    if (type === "contextmenu" && answerFields.includes(event.target)) return;
-    event.preventDefault();
+    if (openChallenge) event.preventDefault();
   }, true);
 }
+
 document.addEventListener("keydown", event => {
-  if (!openChallenge || !(event.ctrlKey || event.metaKey)) return;
-  const key = event.key.toLowerCase();
-  if (key === "p" || ((key === "c" || key === "x") && !hasSelectedAnswer(event.target))) {
+  const view = openChallenge;
+  if (!view) return;
+  if (event.ctrlKey || event.metaKey) {
+    if (["p", "c", "x"].includes(event.key.toLowerCase())) event.preventDefault();
+    return;
+  }
+  if (event.altKey || event.shiftKey) return;
+  const direction = keyDirections[event.key];
+  if (direction) {
     event.preventDefault();
+    if (!event.repeat) enterDirection(view, direction);
   }
 }, true);
 
-function pageEquation(offset) {
-  const view = openChallenge;
-  if (!view?.id || saving) return;
-  const index = view.index + offset;
-  if (index >= 0 && index < view.equations.length) showEquation(view, index);
+for (const button of arrowButtons) {
+  button.addEventListener("click", () => enterDirection(openChallenge, button.dataset.direction));
 }
-byId("equation-previous").addEventListener("click", () => pageEquation(-1));
-byId("equation-next").addEventListener("click", () => pageEquation(1));
+byId("challenge-replay").addEventListener("click", () => {
+  if (openChallenge?.id && !saving) playSequence(openChallenge);
+});
 byId("challenge-cancel").addEventListener("click", () => closeChallenge());
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
@@ -356,31 +383,21 @@ dialog.addEventListener("cancel", event => {
 byId("challenge-retry").addEventListener("click", () => {
   if (openChallenge) void loadChallenge(openChallenge);
 });
-byId("challenge-form").addEventListener("input", event => {
-  event.target.removeAttribute("aria-invalid");
+
+function enterDirection(view, direction) {
+  if (!view || view !== openChallenge || view.phase !== "answering" || saving) return;
   challengeError();
-});
-byId("challenge-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const view = openChallenge;
-  if (!view?.id || saving) return;
-  const answers = {};
-  for (const field of answerFields) {
-    const value = field.value.trim().replace(/^−/, "-");
-    if (!/^[+-]?\d+$/.test(value)) {
-      field.setAttribute("aria-invalid", "true");
-      challengeError("Enter an integer for " + field.name + ".");
-      field.focus();
-      return;
-    }
-    answers[field.name] = value;
+  view.entered.push(direction);
+  if (view.entered.length < view.sequence.length) {
+    showEntryCount(view);
+    return;
   }
   const pause = view.action === "pause";
   const message = pause ? { type: "setEnabled", enabled: false } : { type: "removeSite", site: view.site };
   const index = state.sites.indexOf(view.site);
-  challengeError();
-  challengeControls("checking");
-  void save({ ...message, challengeId: view.id, answers }, {
+  byId("sequence-position").textContent = "Checking sequence…";
+  setRoundPhase(view, "checking");
+  void save({ ...message, challengeId: view.id, sequence: [...view.entered] }, {
     after() {
       const wasOpen = openChallenge === view;
       if (wasOpen) closeChallenge({ revoke: false });
@@ -395,18 +412,14 @@ byId("challenge-form").addEventListener("submit", event => {
     onError(error) {
       if (openChallenge !== view) return;
       if (error.code === "challengeExpired") {
-        void loadChallenge(view, "That challenge expired. Try these new equations.");
+        void loadChallenge(view, "That round expired. Watch the new sequence.");
         return;
       }
-      challengeControls("ready");
+      startAnswering(view);
       challengeError(error.message);
-      if (error.code === "wrongAnswer") {
-        answerFields[0].focus();
-        answerFields[0].select();
-      }
     }
   });
-});
+}
 
 byId("add-form").addEventListener("submit", event => {
   event.preventDefault();

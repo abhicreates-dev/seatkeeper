@@ -19,9 +19,10 @@ The extension runs directly from that folder. If you update a cloned copy, click
 
 - Enter a domain such as `reddit.com` or paste a web address. Press **Enter** to save it. A domain covers its subdomains, so `reddit.com` also blocks `old.reddit.com`. Enter a specific subdomain to narrow the rule.
 - Open a listed site to see the intervention. Its 16 messages shuffle through a full round before repeating. **Back to work** closes the interrupted tab, or opens Chrome’s new-tab page if it’s the last tab in the window.
-- Click **×** beside a domain to start an unblock challenge. Page through the three equations and solve for **x**, **y**, and **z** to remove that domain. A wrong answer keeps the site blocked. **Undo** adds a removed site back immediately. [Preview the challenge](docs/unblock-challenge.png)
-- Stay in the puzzle while solving it. Switching tabs or apps discards the attempt and your next one gets fresh equations. The puzzle blocks copying and printing. An operating-system screenshot can still capture the single equation on screen.
-- The **Blocking on** switch requires a separate problem to pause the whole list. Resuming blocking is immediate.
+- Click **×** beside a site. Watch four arrows appear one at a time, then tap the arrows in the same order or use your keyboard’s arrow keys. The fourth correct tap removes the site. **Undo** puts it back. [Preview the arrow game](docs/unblock-challenge.png)
+- Take as long as you like to answer. You can replay the pattern as often as you need. If you miss, the site stays blocked and you can try again.
+- Switching tabs or apps ends the attempt. The game disables copying and printing. An operating-system screenshot can still capture the current cue.
+- To pause the whole list, use the **Blocking on** switch and repeat a fresh pattern. Resuming blocking is immediate.
 
 ## How it works
 
@@ -39,4 +40,4 @@ npx playwright-core install chromium
 npm run test:browser
 ```
 
-The browser suite installs the extension in a temporary Chrome for Testing profile and serves its test sites on loopback. It checks redirects, subdomains, lookalikes, embedded frames, randomized messages, validation, settings changes, and persistence after a browser restart.
+The browser suite installs the extension in a temporary Chrome for Testing profile and serves its test sites on loopback. It checks redirects, subdomains, lookalikes, embedded frames, randomized messages, the arrow game, and persistence after a browser restart.
