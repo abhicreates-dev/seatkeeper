@@ -1,6 +1,9 @@
 import {
   blockedPage, buildRules, InputError, matchingSite, normalizeSite, readPreferences
 } from './site-rules.js';
+import {
+  beginChallenge, ChallengeError, CHALLENGES_KEY, remainingChallengesAfterSolve, staleChallenge
+} from './challenge.js';
 
 const SETTINGS_KEY = 'seatkeeper';
 const extensionUrl = chrome.runtime.getURL('/');
@@ -59,10 +62,12 @@ async function loadPreferences() {
   return restored;
 }
 
-async function savePreferences(previous, next) {
+async function savePreferences(previous, next, remainingChallenges) {
   await applyRules(next);
   try {
-    await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+    const changes = { [SETTINGS_KEY]: next };
+    if (remainingChallenges) changes[CHALLENGES_KEY] = remainingChallenges;
+    await chrome.storage.local.set(changes);
   } catch (error) {
     // On a write failure, restore the live rules from the saved preferences.
     // Clearing the cache also forces another repair at the next request.
@@ -96,10 +101,21 @@ function recheckTab(getTab) {
 async function handleMessage(message) {
   const state = await loadPreferences();
   let next;
+  let remainingChallenges;
   let activeSites = [];
   switch (message?.type) {
     case 'getState':
-      return state;
+      return { state };
+    case 'beginChallenge': {
+      if (message.action === 'removeSite') {
+        const site = normalizeSite(message.site);
+        if (!state.sites.includes(site)) throw staleChallenge('This site is no longer on your blocklist.');
+        return { challenge: await beginChallenge('removeSite', site) };
+      }
+      if (message.action !== 'pause') throw new InputError('Unknown challenge action.');
+      if (!state.enabled) throw staleChallenge('Blocking is already paused.');
+      return { challenge: await beginChallenge('pause') };
+    }
     case 'addSite': {
       const site = normalizeSite(message.site);
       if (state.sites.includes(site)) throw new InputError('This site is already on your list.');
@@ -111,13 +127,21 @@ async function handleMessage(message) {
     }
     case 'removeSite': {
       const site = normalizeSite(message.site);
-      if (!state.sites.includes(site)) return state;
+      if (!state.sites.includes(site)) {
+        if (message.challengeId) throw staleChallenge();
+        return { state };
+      }
+      remainingChallenges = await remainingChallengesAfterSolve(message, 'removeSite', site);
       next = { ...state, sites: state.sites.filter(saved => saved !== site) };
       break;
     }
     case 'setEnabled': {
       if (typeof message.enabled !== 'boolean') throw new InputError('Choose an on or off setting.');
-      if (state.enabled === message.enabled) return state;
+      if (state.enabled === message.enabled) {
+        if (!message.enabled && message.challengeId) throw staleChallenge();
+        return { state };
+      }
+      if (!message.enabled) remainingChallenges = await remainingChallengesAfterSolve(message, 'pause');
       next = { ...state, enabled: message.enabled };
       if (next.enabled) activeSites = next.sites;
       break;
@@ -125,7 +149,7 @@ async function handleMessage(message) {
     default:
       throw new InputError('Unknown Seatkeeper request.');
   }
-  await savePreferences(state, next);
+  await savePreferences(state, next, remainingChallenges);
   if (activeSites.length) {
     // A tab may close or lose host access between the query and the update.
     // Its navigation is best effort. The stored list and rules are committed.
@@ -133,7 +157,7 @@ async function handleMessage(message) {
       await redirectIfBlocked(await activeTab({ lastFocusedWindow: true }), activeSites);
     } catch { /* A closed tab has nothing to redirect. */ }
   }
-  return next;
+  return { state: next };
 }
 
 function warmUp() {
@@ -158,12 +182,13 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   enqueue(() => handleMessage(message)).then(
-    state => sendResponse({ ok: true, state }),
+    result => sendResponse({ ok: true, ...result }),
     error => {
       if (!(error instanceof InputError)) console.error('Seatkeeper settings error.', error);
       sendResponse({
         ok: false,
-        error: error instanceof InputError ? error.message : 'Couldn’t update Seatkeeper. Please try again.'
+        error: error instanceof InputError ? error.message : 'Couldn’t update Seatkeeper. Please try again.',
+        ...(error instanceof ChallengeError ? { code: error.code } : {})
       });
     }
   );

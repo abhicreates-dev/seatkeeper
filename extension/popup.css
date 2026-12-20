@@ -155,3 +155,40 @@ html.management { width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   .switch-track::after { transition: transform 130ms cubic-bezier(.2,.8,.2,1); }
 }
+
+.challenge-dialog {
+  position: fixed; inset: 0; margin: auto; padding: 23px;
+  width: min(390px, calc(100% - 26px)); max-width: none;
+  max-height: calc(100vh - 26px); overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--paper); color: var(--ink); font-family: var(--sans);
+}
+.challenge-dialog::backdrop { background: rgb(5 8 6 / .82); }
+#challenge-title {
+  font-size: 24px; font-weight: 390; letter-spacing: -.043em; line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+#challenge-instruction, #challenge-loading { color: var(--muted); font-size: 13px; line-height: 1.5; }
+#challenge-instruction { margin-top: 8px; }
+#challenge-equations {
+  display: grid; gap: 5px; margin: 18px 0; padding: 14px;
+  list-style: none; border-block: 1px solid var(--line); background: var(--field);
+  color: var(--ink); font: 400 14px/1.45 var(--mono); font-variant-numeric: tabular-nums;
+}
+#challenge-equations:empty { display: none; }
+#challenge-loading { margin: 18px 0; }
+.challenge-answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.challenge-answers label { margin-bottom: 5px; font: 400 13px/1.3 var(--mono); }
+.challenge-answers input {
+  padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 4px;
+  background: var(--surface); font-family: var(--mono); font-variant-numeric: tabular-nums;
+}
+.challenge-answers input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.challenge-answers input[aria-invalid="true"] { border-color: var(--error); }
+.challenge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 22px; }
+.challenge-actions button { min-height: 42px; padding: 0 14px; }
+#challenge-cancel {
+  border: 1px solid var(--line); border-radius: 5px; background: transparent;
+  color: var(--muted); font-size: 13px;
+}
+#challenge-cancel:hover:not(:disabled) { background: var(--hover); color: var(--ink); }

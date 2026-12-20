@@ -84,7 +84,7 @@ async function startWorker(environment) {
       get: async () => structuredClone(environment.storage ?? {}),
       set: async item => {
         if (environment.failWrite) throw new Error('Simulated write failure');
-        environment.storage = structuredClone(item);
+        environment.storage = { ...environment.storage, ...structuredClone(item) };
       }
     } },
     declarativeNetRequest: {
@@ -105,6 +105,31 @@ async function startWorker(environment) {
   return { send, runtime, tabs, windows };
 }
 
+// Solve from the public puzzle exactly as a client must. The worker never
+// returns a solution and its verifier uses direct substitution.
+async function solveChallenge(send, action, site) {
+  const reply = await send('beginChallenge', { action, site });
+  assert.equal(reply.ok, true, reply.error);
+  const { id, equations } = reply.challenge;
+  assert.deepEqual(Object.keys(reply.challenge).sort(), ['equations', 'id']);
+  assert.equal(typeof id, 'string');
+  assert.equal(equations.length, 3);
+  const determinant = ([[a, b, c], [d, e, f], [g, h, i]]) =>
+    a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  const columns = ['x', 'y', 'z'];
+  const matrix = equations.map(row => columns.map(variable => row[variable]));
+  const divisor = determinant(matrix);
+  assert.ok(Math.abs(divisor) >= 20);
+  const answers = {};
+  for (const [index, name] of columns.entries()) {
+    const substituted = matrix.map((row, i) => row.map((value, j) => j === index ? equations[i].total : value));
+    const answer = determinant(substituted) / divisor;
+    assert.ok(Number.isSafeInteger(answer));
+    answers[name] = String(answer);
+  }
+  return { challengeId: id, answers };
+}
+
 test('concurrent popup mutations preserve all changes and disabled lists survive a restart', async () => {
   const env = {};
   let worker = await startWorker(env);
@@ -117,11 +142,12 @@ test('concurrent popup mutations preserve all changes and disabled lists survive
   assert.deepEqual(replies.map(reply => reply.ok), [true, true, false]);
   assert.deepEqual(env.storage.seatkeeper.sites, ['first.test', 'second.test']);
   assert.equal(env.rules.length, 2);
-  await worker.send('setEnabled', { enabled: false });
+  await worker.send('setEnabled', { enabled: false, ...await solveChallenge(worker.send, 'pause') });
   assert.equal(env.rules.length, 0);
   worker = await startWorker(env);
   assert.deepEqual((await worker.send('getState')).state, { sites: ['first.test', 'second.test'], enabled: false });
-  await Promise.all([worker.send('removeSite', { site: 'first.test' }), worker.send('setEnabled', { enabled: true })]);
+  const solved = await solveChallenge(worker.send, 'removeSite', 'first.test');
+  await Promise.all([worker.send('removeSite', { site: 'first.test', ...solved }), worker.send('setEnabled', { enabled: true })]);
   assert.deepEqual(env.rules, buildRules({ sites: ['second.test'], enabled: true }, origin));
 });
 
@@ -135,8 +161,9 @@ test('a failed save rolls back active rules and a failed rule update preserves p
   assert.equal((await send('addSite', { site: 'failed.test' })).ok, false);
   assert.deepEqual(env.rules, originalRules);
   env.failWrite = false;
+  const solved = await solveChallenge(send, 'pause');
   env.failRules = true;
-  assert.equal((await send('setEnabled', { enabled: false })).ok, false);
+  assert.equal((await send('setEnabled', { enabled: false, ...solved })).ok, false);
   assert.deepEqual((await send('getState')).state, { sites: ['first.test'], enabled: true });
   env.failRules = false;
   assert.equal((await send('addSite', { site: 'retry.test' })).ok, true);
@@ -169,11 +196,86 @@ test('adding, switching to a tab, restoring a page, and enabling recheck the act
     await send('getState');
     assert.equal(env.tab.url, expected);
   }
-  await send('setEnabled', { enabled: false });
+  await send('setEnabled', { enabled: false, ...await solveChallenge(send, 'pause') });
   env.tab = structuredClone(target);
   tabs.onActivated.fire({ tabId: target.id });
   await send('getState');
   assert.equal(env.tab.url, target.url);
   await send('setEnabled', { enabled: true });
   assert.equal(env.tab.url, expected);
+});
+
+test('pausing with an empty list requires a solution and removing from a paused list also requires one', async () => {
+  const env = {};
+  const { send } = await startWorker(env);
+  assert.equal((await send('setEnabled', { enabled: false })).code, 'challengeExpired');
+  const pause = await solveChallenge(send, 'pause');
+  for (const answers of [
+    {}, { ...pause.answers, x: Number(pause.answers.x) }, { ...pause.answers, z: '1e0' },
+    { ...pause.answers, y: ' ' }, { ...pause.answers, z: pause.answers.z + '.0' },
+    { ...pause.answers, x: String(Number(pause.answers.x) + 1) }
+  ]) {
+    assert.equal((await send('setEnabled', { enabled: false, ...pause, answers })).code, 'wrongAnswer');
+  }
+  assert.deepEqual(await send('getState'), { ok: true, state: { enabled: true, sites: [] } });
+  const padded = Object.fromEntries(Object.entries(pause.answers).map(([key, value]) => {
+    const sign = Number(value) < 0 ? '-' : '+';
+    return [key, ' ' + sign + '0' + Math.abs(Number(value)) + ' '];
+  }));
+  assert.equal((await send('setEnabled', { enabled: false, ...pause, answers: padded })).ok, true);
+  assert.equal((await send('setEnabled', { enabled: false, ...pause })).code, 'challengeExpired');
+  await send('addSite', { site: 'example.test' });
+  assert.equal((await send('removeSite', { site: 'example.test' })).code, 'challengeExpired');
+  const remove = await solveChallenge(send, 'removeSite', 'example.test');
+  assert.equal((await send('removeSite', { site: 'example.test', ...remove })).ok, true);
+  assert.equal((await send('setEnabled', { enabled: true })).ok, true);
+  assert.equal((await send('setEnabled', { enabled: false, ...pause })).code, 'challengeExpired');
+});
+
+test('challenge is tied to its action and site, survives worker restart and cannot be replayed after undo', async () => {
+  const env = { storage: { seatkeeper: { enabled: true, sites: ['one.test', 'two.test'] } } };
+  let { send } = await startWorker(env);
+  const superseded = await solveChallenge(send, 'removeSite', 'one.test');
+  const removeOne = await solveChallenge(send, 'removeSite', 'one.test');
+  const removeTwo = await solveChallenge(send, 'removeSite', 'two.test');
+  const pause = await solveChallenge(send, 'pause');
+  assert.notEqual(superseded.challengeId, removeOne.challengeId);
+  ({ send } = await startWorker(env));
+  assert.equal((await send('removeSite', { site: 'one.test', ...superseded })).code, 'challengeExpired');
+  assert.equal((await send('removeSite', { site: 'two.test', ...removeOne })).code, 'challengeExpired');
+  assert.equal((await send('setEnabled', { enabled: false, ...removeOne })).code, 'challengeExpired');
+  assert.equal((await send('removeSite', { site: 'one.test', ...pause })).code, 'challengeExpired');
+  assert.deepEqual((await send('getState')).state, { enabled: true, sites: ['one.test', 'two.test'] });
+  assert.equal(env.rules.length, 2);
+
+  const submissions = await Promise.all([
+    send('removeSite', { site: 'one.test', ...removeOne }),
+    send('removeSite', { site: 'one.test', ...removeOne })
+  ]);
+  assert.equal(submissions[0].ok, true);
+  assert.equal(submissions[1].code, 'challengeExpired');
+  await send('addSite', { site: 'one.test' });
+  assert.equal((await send('removeSite', { site: 'one.test', ...removeOne })).code, 'challengeExpired');
+  assert.equal((await send('removeSite', { site: 'two.test', ...removeTwo })).ok, true);
+  assert.equal((await send('setEnabled', { enabled: false, ...pause })).ok, true);
+  assert.deepEqual((await send('getState')).state, { enabled: false, sites: ['one.test'] });
+});
+
+test('failed rule or storage updates leave the solved challenge available for a retry', async t => {
+  t.mock.method(console, 'error', () => {});
+  const env = {};
+  const { send } = await startWorker(env);
+  await send('addSite', { site: 'example.test' });
+  const solved = await solveChallenge(send, 'removeSite', 'example.test');
+  const remove = () => send('removeSite', { site: 'example.test', ...solved });
+  for (const failure of ['failRules', 'failWrite']) {
+    env[failure] = true;
+    assert.equal((await remove()).ok, false);
+    env[failure] = false;
+    assert.deepEqual((await send('getState')).state.sites, ['example.test']);
+    assert.equal(env.rules.length, 1);
+  }
+  assert.equal((await remove()).ok, true);
+  assert.deepEqual(env.storage.seatkeeperChallenges, []);
+  assert.equal(env.rules.length, 0);
 });

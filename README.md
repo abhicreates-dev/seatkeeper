@@ -19,7 +19,8 @@ The extension runs directly from that folder. If you update a cloned copy, click
 
 - Enter a domain such as `reddit.com` or paste a web address. Press **Enter** to save it. A domain covers its subdomains, so `reddit.com` also blocks `old.reddit.com`. Enter a specific subdomain to narrow the rule.
 - Open a listed site to see the intervention. Its 16 messages shuffle through a full round before repeating. **Back to work** closes the interrupted tab, or opens Chrome’s new-tab page if it’s the last tab in the window.
-- Click **×** beside a domain to remove it. **Undo** restores it. Use the **Blocking on** switch to pause or resume the whole list.
+- Click **×** beside a domain to start an unblock challenge. Solve the three equations for **x**, **y**, and **z** and enter all three answers to remove that domain. A wrong answer or a cancelled challenge keeps the site blocked. **Undo** adds it back immediately. [Preview the challenge](docs/unblock-challenge.png)
+- The **Blocking on** switch requires a separate problem to pause the whole list. Resuming blocking is immediate.
 
 ## How it works
 

@@ -48,14 +48,57 @@ async function assertDarkPage(page) {
 async function getManager(context, base) {
   const page = await context.newPage();
   await page.goto(base + '/popup.html?view=manage');
-  await page.getByRole('textbox').waitFor();
+  await page.getByLabel('Add a website').waitFor();
   return page;
 }
 
 async function add(manager, value) {
-  const input = manager.getByRole('textbox');
+  const input = manager.getByLabel('Add a website');
   await input.fill(value);
   await input.press('Enter');
+}
+
+// Read the equations a person sees, including a minus sign or an implicit 1.
+function parseEquation(text) {
+  const line = text.replace(/\s/g, '').replaceAll('−', '-');
+  const parts = /^([+-]?\d*)x([+-]\d*)y([+-]\d*)z=([+-]?\d+)$/.exec(line);
+  assert.ok(parts, 'Expected a readable x, y, z equation: ' + text);
+  const coefficient = term => Number(term + (/\d$/.test(term) ? '' : '1'));
+  return [...parts.slice(1, 4).map(coefficient), Number(parts[4])];
+}
+
+function determinant([[a, b, c], [d, e, f], [g, h, i]]) {
+  return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+}
+
+async function solveDialog(dialog) {
+  const rows = dialog.getByRole('listitem');
+  await rows.nth(2).waitFor();
+  const equations = (await rows.allInnerTexts()).map(parseEquation);
+  assert.equal(equations.length, 3);
+  const denominator = determinant(equations);
+  assert.notEqual(denominator, 0, 'The printed equations must have a unique solution');
+  // Cramer's rule substitutes the printed totals for each variable's column.
+  return [0, 1, 2].map(column => {
+    const matrix = equations.map(row => row.slice(0, 3).map((value, index) => index === column ? row[3] : value));
+    const solution = determinant(matrix) / denominator;
+    assert.ok(Number.isSafeInteger(solution), 'The printed equations must have integer answers');
+    return solution;
+  });
+}
+
+async function submitAnswers(dialog, answers) {
+  for (const [index, variable] of ['x', 'y', 'z'].entries()) {
+    await dialog.getByLabel(variable, { exact: true }).fill(String(answers[index]));
+  }
+  await dialog.locator('button[type="submit"]').click();
+}
+
+async function openRemoval(page, site) {
+  await page.getByRole('button', { name: 'Remove ' + site, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Unblock ' + site, exact: true });
+  await dialog.waitFor();
+  return dialog;
 }
 
 test('the installed extension blocks and manages sites across browser restarts', { timeout: 90000 }, async t => {
@@ -99,15 +142,16 @@ test('the installed extension blocks and manages sites across browser restarts',
   await remove().waitFor();
   assert.deepEqual((await getState()).sites, ['distraction.test']);
 
-  const checkBlock = async (host) => {
+  const checkBlock = async (host, blockedSite = host) => {
     await tab.goto(site(host) + '/feed?secret=never-store-me');
-    await tab.waitForURL(base + '/blocked.html?site=distraction.test');
-    assert.equal(await tab.locator('#blocked-site').textContent(), 'distraction.test');
+    await tab.waitForURL(base + '/blocked.html?site=' + blockedSite);
+    assert.equal(await tab.locator('#blocked-site').textContent(), blockedSite);
     assert.ok((await tab.getByRole('heading', { level: 1 }).textContent()).trim());
+    assert.equal(hits.some(hit => hit.host === host && hit.path === '/feed?secret=never-store-me'), false,
+      'A blocked document must never reach the fixture server');
   };
   await checkBlock('distraction.test');
-  await checkBlock('videos.distraction.test');
-  assert.equal(hits.some(hit => hit.host.endsWith('distraction.test')), false);
+  await checkBlock('videos.distraction.test', 'distraction.test');
   const messages = new Set();
   for (let index = 0; index < 8; index += 1) {
     await tab.reload();
@@ -128,7 +172,12 @@ test('the installed extension blocks and manages sites across browser restarts',
   assert.ok(hits.some(hit => hit.host === 'distraction.test' && hit.path === '/embed'));
 
   await manager.getByRole('switch').click();
-  await manager.waitForFunction(() => document.querySelector('[role="switch"]').getAttribute('aria-checked') === 'false');
+  const pause = manager.getByRole('dialog', { name: 'Pause blocking', exact: true });
+  await pause.waitFor();
+  assert.equal((await getState()).enabled, true);
+  await checkBlock('distraction.test');
+  await submitAnswers(pause, await solveDialog(pause));
+  await manager.getByRole('switch', { checked: false }).waitFor();
   await tab.goto(site('distraction.test'));
   assert.equal(await tab.title(), 'Fixture');
   await context.close();
@@ -137,7 +186,8 @@ test('the installed extension blocks and manages sites across browser restarts',
   assert.deepEqual(await getState(), { enabled: false, sites: ['distraction.test'] });
   await remove().waitFor();
   await manager.getByRole('switch').click();
-  await manager.waitForFunction(() => document.querySelector('[role="switch"]').getAttribute('aria-checked') === 'true');
+  await manager.getByRole('switch', { checked: true }).waitFor();
+  assert.equal(await manager.getByRole('dialog').count(), 0, 'Resuming should be immediate');
   tab = await context.newPage();
   await checkBlock('distraction.test');
 
@@ -149,24 +199,47 @@ test('the installed extension blocks and manages sites across browser restarts',
   await tab.getByRole('button', { name: /back to work/i }).click();
   await closed;
 
-  await remove().click();
-  await remove().waitFor({ state: 'hidden' });
   tab = await context.newPage();
+  await add(manager, 'another.test');
+  await manager.getByRole('button', { name: 'Remove another.test' }).waitFor();
+  const bothSites = ['distraction.test', 'another.test'];
+  let challenge = await openRemoval(manager, 'distraction.test');
+  await checkBlock('distraction.test');
+  await challenge.getByRole('button', { name: 'Keep blocking' }).click();
+  await challenge.waitFor({ state: 'hidden' });
+  assert.deepEqual((await getState()).sites, bothSites);
+  await checkBlock('distraction.test');
+
+  challenge = await openRemoval(manager, 'distraction.test');
+  const wrong = await solveDialog(challenge);
+  wrong[0] = wrong[0] === 0 ? 1 : 0;
+  await submitAnswers(challenge, wrong);
+  await challenge.locator('#challenge-error').waitFor();
+  assert.deepEqual((await getState()).sites, bothSites);
+  await checkBlock('distraction.test');
+
+  await submitAnswers(challenge, await solveDialog(challenge));
+  await challenge.waitFor({ state: 'hidden' });
+  await remove().waitFor({ state: 'hidden' });
   await tab.goto(site('distraction.test'));
   assert.equal(await tab.title(), 'Fixture');
-  assert.deepEqual((await getState()).sites, []);
+  await checkBlock('another.test');
+  assert.deepEqual(await getState(), { enabled: true, sites: ['another.test'] });
 
   await manager.getByRole('button', { name: 'Undo' }).click();
   await remove().waitFor();
-  assert.deepEqual((await getState()).sites, ['distraction.test']);
+  await checkBlock('distraction.test');
   await add(manager, 'distraction.test');
   await manager.locator('[aria-invalid="true"]').waitFor();
-  assert.deepEqual((await getState()).sites, ['distraction.test']);
+  assert.deepEqual((await getState()).sites, ['another.test', 'distraction.test']);
 
-  const mirror = await getManager(context, base);
+  const actionUrl = await manager.evaluate(() => chrome.action.getPopup({}));
+  const actionPage = await context.newPage();
+  await actionPage.goto(actionUrl);
   await manager.getByRole('button', { name: 'Add reddit.com' }).click();
-  await mirror.getByRole('button', { name: 'Remove reddit.com' }).waitFor();
-  await mirror.getByRole('button', { name: 'Remove reddit.com' }).click();
+  const actionChallenge = await openRemoval(actionPage, 'reddit.com');
+  await submitAnswers(actionChallenge, await solveDialog(actionChallenge));
+  await actionChallenge.waitFor({ state: 'hidden' });
   await manager.getByRole('button', { name: 'Remove reddit.com' }).waitFor({ state: 'hidden' });
   // Visit before opening the popup. Chrome must have restored the redirect on its own.
   await context.close();

@@ -3,6 +3,8 @@ const input = byId("site");
 const list = byId("site-list");
 const power = byId("power");
 const suggestionButtons = [...document.querySelectorAll(".suggestion")];
+const dialog = byId("challenge-dialog");
+const answerFields = [...document.querySelectorAll(".challenge-answers input")];
 
 // Chrome sizes an action popup to its document. The same page can fill a tab.
 const forceManage = new URLSearchParams(location.search).get("view") === "manage";
@@ -15,6 +17,7 @@ let refreshNeeded = false;
 let readVersion = 0;
 let previousSites = null;
 let undoSite = null;
+let openChallenge = null;
 
 async function request(message) {
   let result;
@@ -23,8 +26,12 @@ async function request(message) {
   } catch {
     throw new Error("Couldn’t reach Seatkeeper. Try again.");
   }
-  if (!result?.ok) throw new Error(result?.error || "Couldn’t save this change. Try again.");
-  return result.state;
+  if (!result?.ok) {
+    const error = new Error(result?.error || "Couldn’t save this change. Try again.");
+    error.code = result?.code;
+    throw error;
+  }
+  return result;
 }
 
 function makeRow(site) {
@@ -114,10 +121,17 @@ async function refresh() {
     byId("list-text").textContent = "Loading sites…";
   }
   try {
-    const current = await request({ type: "getState" });
+    const { state: current } = await request({ type: "getState" });
     if (version !== readVersion) return;
     state = current;
     render();
+    if (openChallenge?.action === "removeSite" && !state.sites.includes(openChallenge.site)) {
+      closeChallenge();
+      setNotice("That site was already removed.");
+    } else if (openChallenge?.action === "pause" && !state.enabled) {
+      closeChallenge();
+      setNotice("Blocking is already paused.");
+    }
   } catch (error) {
     if (version !== readVersion) return;
     if (state) setNotice(error.message);
@@ -129,7 +143,7 @@ async function refresh() {
   }
 }
 
-async function save(message, { fieldError = false, after } = {}) {
+async function save(message, { fieldError = false, after, onError } = {}) {
   if (saving || !state) return;
   saving = true;
   ++readVersion;
@@ -139,7 +153,7 @@ async function save(message, { fieldError = false, after } = {}) {
   render();
   byId("add-form").setAttribute("aria-busy", "true");
   try {
-    const updated = await request(message);
+    const { state: updated } = await request(message);
     const previous = state;
     state = updated;
     saving = false;
@@ -148,7 +162,8 @@ async function save(message, { fieldError = false, after } = {}) {
   } catch (error) {
     saving = false;
     render();
-    if (fieldError) { setFieldError(error.message); input.focus(); }
+    if (onError) onError(error);
+    else if (fieldError) { setFieldError(error.message); input.focus(); }
     else setNotice(error.message, wasUndo ? message.site : null);
   } finally {
     byId("add-form").removeAttribute("aria-busy");
@@ -178,6 +193,146 @@ function addSite(site, fromInput = false) {
   }).finally(() => { byId("add-label").textContent = "Add"; });
 }
 
+function challengeError(message = "") {
+  const error = byId("challenge-error");
+  error.hidden = !message;
+  error.textContent = message;
+}
+
+function challengeControls(phase) {
+  const checking = phase === "checking";
+  const loading = phase === "loading";
+  for (const field of answerFields) field.disabled = phase !== "ready";
+  byId("challenge-form").setAttribute("aria-busy", String(loading || checking));
+  byId("challenge-loading").hidden = !loading;
+  byId("challenge-retry").hidden = phase !== "failed";
+  byId("challenge-cancel").disabled = checking;
+  const submit = byId("challenge-submit");
+  submit.disabled = phase !== "ready";
+  submit.textContent = checking ? "Checking…" : openChallenge.action === "pause" ? "Pause blocking" : "Unblock site";
+}
+
+function equationText(equation) {
+  const terms = [];
+  for (const variable of ["x", "y", "z"]) {
+    const coefficient = equation[variable];
+    if (!coefficient) continue;
+    const sign = coefficient < 0 ? "−" : "+";
+    const prefix = terms.length ? sign + " " : coefficient < 0 ? "−" : "";
+    const amount = Math.abs(coefficient);
+    terms.push(prefix + (amount === 1 ? "" : amount) + variable);
+  }
+  return terms.join(" ") + " = " + String(equation.total).replace("-", "−");
+}
+
+async function loadChallenge(view, note = "") {
+  view.id = null;
+  byId("challenge-form").reset();
+  for (const field of answerFields) field.removeAttribute("aria-invalid");
+  byId("challenge-equations").replaceChildren();
+  challengeError(note);
+  challengeControls("loading");
+  try {
+    const { challenge } = await request({
+      type: "beginChallenge", action: view.action, ...(view.site && { site: view.site })
+    });
+    // Canceling and reopening while the worker responds starts a separate dialog.
+    if (openChallenge !== view) return;
+    const rows = challenge.equations.map(equation => {
+      const row = document.createElement("li");
+      row.textContent = equationText(equation);
+      return row;
+    });
+    byId("challenge-equations").replaceChildren(...rows);
+    view.id = challenge.id;
+    challengeControls("ready");
+    answerFields[0].focus();
+  } catch (error) {
+    if (openChallenge !== view) return;
+    challengeControls("failed");
+    challengeError(error.message);
+    byId("challenge-retry").focus();
+  }
+}
+
+function showChallenge(action, trigger, site = "") {
+  if (saving || openChallenge) return;
+  openChallenge = { action, site, trigger, id: null };
+  byId("challenge-title").textContent = action === "pause" ? "Pause blocking" : "Unblock " + site;
+  void loadChallenge(openChallenge);
+  dialog.showModal();
+  byId("challenge-title").focus();
+}
+
+function closeChallenge() {
+  const previous = openChallenge;
+  openChallenge = null;
+  dialog.close();
+  const trigger = previous?.trigger;
+  const replacement = !trigger?.isConnected && previous?.site
+    ? [...list.querySelectorAll("button")].find(button => button.dataset.remove === previous.site)
+    : null;
+  (trigger?.isConnected ? trigger : replacement || input).focus();
+}
+
+byId("challenge-cancel").addEventListener("click", closeChallenge);
+dialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  if (!saving) closeChallenge();
+});
+byId("challenge-retry").addEventListener("click", () => {
+  if (openChallenge) void loadChallenge(openChallenge);
+});
+byId("challenge-form").addEventListener("input", event => {
+  event.target.removeAttribute("aria-invalid");
+  challengeError();
+});
+byId("challenge-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const view = openChallenge;
+  if (!view?.id || saving) return;
+  const answers = {};
+  for (const field of answerFields) {
+    const value = field.value.trim().replace(/^−/, "-");
+    if (!/^[+-]?\d+$/.test(value)) {
+      field.setAttribute("aria-invalid", "true");
+      challengeError("Enter an integer for " + field.name + ".");
+      field.focus();
+      return;
+    }
+    answers[field.name] = value;
+  }
+  const pause = view.action === "pause";
+  const message = pause ? { type: "setEnabled", enabled: false } : { type: "removeSite", site: view.site };
+  const index = state.sites.indexOf(view.site);
+  challengeError();
+  challengeControls("checking");
+  void save({ ...message, challengeId: view.id, answers }, {
+    after() {
+      closeChallenge();
+      if (pause) {
+        byId("announce").textContent = "Website blocking paused.";
+      } else {
+        setNotice("Removed " + view.site + ".", view.site);
+        const remaining = list.querySelectorAll("button");
+        (remaining[Math.min(index, remaining.length - 1)] || byId("undo")).focus();
+      }
+    },
+    onError(error) {
+      if (error.code === "challengeExpired") {
+        void loadChallenge(view, "That challenge expired. Try these new equations.");
+        return;
+      }
+      challengeControls("ready");
+      challengeError(error.message);
+      if (error.code === "wrongAnswer") {
+        answerFields[0].focus();
+        answerFields[0].select();
+      }
+    }
+  });
+});
+
 byId("add-form").addEventListener("submit", event => {
   event.preventDefault();
   addSite(input.value, true);
@@ -188,9 +343,13 @@ for (const button of suggestionButtons) {
 }
 power.addEventListener("click", () => {
   if (!state) return;
-  void save({ type: "setEnabled", enabled: !state.enabled }, {
+  if (state.enabled) {
+    showChallenge("pause", power);
+    return;
+  }
+  void save({ type: "setEnabled", enabled: true }, {
     after() {
-      byId("announce").textContent = state.enabled ? "Website blocking resumed." : "Website blocking paused.";
+      byId("announce").textContent = "Website blocking resumed.";
       power.focus();
     }
   });
@@ -198,15 +357,7 @@ power.addEventListener("click", () => {
 list.addEventListener("click", event => {
   const remove = event.target.closest("button[data-remove]");
   if (!remove || !state) return;
-  const site = remove.dataset.remove;
-  const index = state.sites.indexOf(site);
-  void save({ type: "removeSite", site }, {
-    after() {
-      setNotice("Removed " + site + ".", site);
-      const remaining = list.querySelectorAll("button");
-      (remaining[Math.min(index, remaining.length - 1)] || byId("undo")).focus();
-    }
-  });
+  showChallenge("removeSite", remove, remove.dataset.remove);
 });
 byId("undo").addEventListener("click", () => {
   if (undoSite) addSite(undoSite);
